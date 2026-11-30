@@ -94,6 +94,7 @@ public final class ScreenTimeService extends Service {
 
     private final Map<String, String> resumed = new HashMap<>();   // "pkg/class" -> pkg, counted apps
     private final Map<String, String> lockedUp = new HashMap<>();  // same, grown-ups-only apps
+    private ExternalYouTube externalYt;
     private long lastQuery, lastTick, lastAudio;
     private boolean watching, blueOn, goingToSleep, preview;
     private SceneView overlay;
@@ -112,7 +113,26 @@ public final class ScreenTimeService extends Service {
     static void setHomeOnTop(boolean top) {
         homeOnTop = top;
         ScreenTimeService s = running;
-        if (s != null) s.h.post(s::syncCamOverlay);
+        if (s != null) {
+            if (top && s.externalYt != null) s.externalYt.onHomeOnTop();
+            s.h.post(() -> {
+                if (top && s.goingToSleep) {
+                    s.hideOverlay(false);
+                    s.restoreVolume();
+                    s.warm(false);
+                    s.goingToSleep = false;
+                }
+                s.syncCamOverlay();
+            });
+        }
+    }
+
+    /** Note that Home (tile or mapped remote button via WatchActivity) intentionally launched `pkg`. */
+    static void noteHomeLaunch(String pkg) {
+        ScreenTimeService s = running;
+        if (s != null && s.externalYt != null) {
+            s.externalYt.noteHomeLaunch(pkg, SystemClock.elapsedRealtime());
+        }
     }
 
     static int pinnedCam() { return pinnedCam; }
@@ -158,6 +178,7 @@ public final class ScreenTimeService extends Service {
         pkgFilter.addDataScheme("package");
         registerReceiver(pkgReceiver, pkgFilter);
         timed = new TimedApps(this);
+        externalYt = new ExternalYouTube(getPackageName());
         framer = new Framer(this);
         frameViaAdb = getResources().getBoolean(R.bool.frame_via_adb);
         // Left lowered (Home stopped while a timed app was up)? Then the first tick puts it back.
@@ -254,7 +275,10 @@ public final class ScreenTimeService extends Service {
             lockedUp.clear();
             startActivity(MainActivity.home(this).putExtra(MainActivity.EXTRA_LOCKED, true));
         }
-        boolean windowed = frameViaAdb && kid && !goingToSleep;
+        float p = progress(now);
+        // Never change density or launch FrameHolder when today's allowance is already up: goodnight() takes over
+        // immediately, and racing density/task moves against GoodnightActivity can destabilise Home.
+        boolean windowed = frameViaAdb && kid && !goingToSleep && p < 1f;
         // The window's density first (queued before any framing, so the app lays out once at it): on as soon as a
         // timed app is up, back off DENSITY_HOLD_MS after none is.
         if (windowed) smallUntil = el + DENSITY_HOLD_MS;
@@ -353,7 +377,6 @@ public final class ScreenTimeService extends Service {
         if (kid && audio.isMusicActive()) lastAudio = el;
         if (kid && !goingToSleep && el - lastAudio < SILENT_GRACE_MS && !st.scrubbing()) st.addUsed(now, dt);
 
-        float p = progress(now);
         // Night closes slowly if she was watching as it ran out; quickly if a timed app was just opened while asleep.
         if (kid && p >= 1f && !goingToSleep && el - lastGoodnight > 5_000) goodnight(overlay != null ? CLOSE_MS : 1_200);
 
@@ -393,19 +416,39 @@ public final class ScreenTimeService extends Service {
         catch (RuntimeException e) { return; }
         lastQuery = now;
         if (ev == null) return;
+        long el = SystemClock.elapsedRealtime();
         UsageEvents.Event e = new UsageEvents.Event();
         while (ev.getNextEvent(e)) {
             String pkg = e.getPackageName();
-            Map<String, String> into = timed.timed(pkg) ? resumed : timed.grownUp(pkg) ? lockedUp : null;
-            if (into == null) continue;
-            String key = pkg + "/" + e.getClassName();
+            String cls = e.getClassName();
+            boolean isTimed = timed.timed(pkg);
+            boolean isGrownUp = timed.grownUp(pkg);
+            boolean isYoutube = timed.youtube(pkg);
+            String key = pkg + "/" + cls;
             switch (e.getEventType()) {
-                case UsageEvents.Event.ACTIVITY_RESUMED:
+                case UsageEvents.Event.ACTIVITY_RESUMED: {
+                    boolean wasBypassed = pkg != null && pkg.equals(externalYt.activeBypassPkg());
+                    boolean bypassed = externalYt.onResumed(pkg, cls, isTimed, isYoutube, isGrownUp, el);
+                    if (bypassed) {
+                        resumed.values().removeIf(pkg::equals);
+                        if (!wasBypassed && frameViaAdb) {
+                            final String ytPkg = pkg;
+                            worker.execute(() -> framer.expandIfWindowed(ytPkg));
+                        }
+                        break;
+                    }
+                    Map<String, String> into = isTimed ? resumed : isGrownUp ? lockedUp : null;
+                    if (into == null) break;
                     into.put(key, pkg);
-                    if (into == resumed) { frameFastUntil = SystemClock.elapsedRealtime() + 10_000; framed = false; }
+                    if (into == resumed) { frameFastUntil = el + 10_000; framed = false; }
                     break;
+                }
                 // Not on PAUSED: a paused app can still be on screen (in its window, under a FrameHolder for a moment).
-                case UsageEvents.Event.ACTIVITY_STOPPED: into.remove(key); break;
+                case UsageEvents.Event.ACTIVITY_STOPPED:
+                    externalYt.onStopped(pkg, cls);
+                    if (isTimed) resumed.remove(key);
+                    else if (isGrownUp) lockedUp.remove(key);
+                    break;
             }
         }
     }
@@ -454,8 +497,12 @@ public final class ScreenTimeService extends Service {
                 if (f < 1f) { h.postDelayed(this, 50); return; }
                 pause();
                 lastGoodnight = SystemClock.elapsedRealtime();
-                startActivity(new Intent(ScreenTimeService.this, GoodnightActivity.class)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+                try {
+                    startActivity(new Intent(ScreenTimeService.this, GoodnightActivity.class)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "goodnight start failed", e);
+                }
                 h.postDelayed(() -> {
                     hideOverlay(false);
                     restoreVolume();

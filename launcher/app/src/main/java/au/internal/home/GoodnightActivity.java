@@ -13,7 +13,8 @@ import android.view.animation.LinearInterpolator;
 public final class GoodnightActivity extends Activity {
     private static final long BYE_MS = 900, IDLE_MS = 15 * 60_000L;
     private SceneView view;
-    private boolean leaving;
+    private boolean leaving, destroyed;
+    private ValueAnimator byeAnim;
     private final Handler h = new Handler(Looper.getMainLooper());
 
     @Override protected void onCreate(Bundle b) {
@@ -34,6 +35,13 @@ public final class GoodnightActivity extends Activity {
         super.onPause();
     }
 
+    @Override protected void onDestroy() {
+        destroyed = true;
+        h.removeCallbacksAndMessages(null);
+        if (byeAnim != null) { byeAnim.cancel(); byeAnim = null; }
+        super.onDestroy();
+    }
+
     @Override public boolean onKeyDown(int code, KeyEvent e) {
         switch (code) {
             case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_NUMPAD_ENTER:
@@ -49,18 +57,19 @@ public final class GoodnightActivity extends Activity {
     }
 
     private void sayGoodnight() {
-        if (leaving) return;
+        if (leaving || destroyed) return;
         leaving = true;
-        ValueAnimator a = ValueAnimator.ofFloat(0f, 1f).setDuration(BYE_MS);
-        a.setInterpolator(new LinearInterpolator());
-        a.addUpdateListener(x -> { view.scene.bye = (float) x.getAnimatedValue(); view.invalidate(); });
-        a.addListener(new android.animation.AnimatorListenerAdapter() {
+        byeAnim = ValueAnimator.ofFloat(0f, 1f).setDuration(BYE_MS);
+        byeAnim.setInterpolator(new LinearInterpolator());
+        byeAnim.addUpdateListener(x -> { view.scene.bye = (float) x.getAnimatedValue(); view.invalidate(); });
+        byeAnim.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator x) {
+                if (destroyed || isFinishing() || isDestroyed()) return;
                 startActivity(MainActivity.home(GoodnightActivity.this));
                 finish();
                 overridePendingTransition(0, android.R.anim.fade_out);
             }
         });
-        a.start();
+        byeAnim.start();
     }
 }

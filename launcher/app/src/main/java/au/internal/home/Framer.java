@@ -172,6 +172,25 @@ final class Framer {
         }
     }
 
+    /**
+     * External launch (e.g. a trailer opened in YouTube from Wholphin): if `pkg` reused a leftover
+     * multi-window task from earlier kids' time, expand it back to full screen without restarting it.
+     */
+    void expandIfWindowed(String pkg) {
+        try {
+            Task t = find(Collections.singleton(pkg), true);
+            if (t == null || !t.mode.equals(MULTI_WINDOW)) return;
+            DisplayMetrics dm = c.getResources().getDisplayMetrics();
+            Rect full = new Rect(0, 0, dm.widthPixels, dm.heightPixels);
+            if (!t.rootBounds.equals(full)) {
+                note(pkg + " task " + t.id + " is still windowed: expanding to full screen for external launch");
+                resize(t.root, full);
+            }
+        } catch (IOException | RuntimeException e) {
+            note("expand " + pkg + ": " + e.getMessage());
+        }
+    }
+
     /** A task as `am stack list` shows it, with the root task ("stack") it sits in. */
     private static final class Task { int id, root; String pkg, mode; Rect rootBounds; }
 

@@ -52,6 +52,7 @@ public final class WatchActivity extends Activity {
             a.startActivity(new Intent(a, GoodnightActivity.class));
             return true;
         }
+        ScreenTimeService.noteHomeLaunch(pkg);
         Intent i = AppStore.launchIntent(a.getPackageManager(), pkg);
         if (i == null) return true;
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

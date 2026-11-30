@@ -61,6 +61,7 @@
         <activity android:name=".GoodnightActivity" android:exported="false"
             android:launchMode="singleTask" android:taskAffinity="au.internal.home.goodnight"
             android:excludeFromRecents="true" android:screenOrientation="landscape"
+            android:configChanges="density|keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
             android:theme="@style/GoodnightTheme" />
         <!-- Opens a timed app (Home's tiles, and any remote button mapped to a timed app in Config > Remote buttons;
              extra "pkg" picks the app). -->
