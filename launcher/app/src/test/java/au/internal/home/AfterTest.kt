@@ -54,15 +54,17 @@ class AfterTest {
             root.findViewById<View>(R.id.camGap).visibility = if (layout == Look.Layout.DUAL) View.VISIBLE else View.GONE
             look.apply(root, sky, layout)
             if (worldTimerText != null) {
-                root.findViewById<TextView>(R.id.worldTimer).apply {
-                    visibility = View.VISIBLE
-                    text = worldTimerText
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = 7f * d
-                        setColor(if (look.light) 0x1A000000 else 0x28FFFFFF)
-                        setStroke(Math.max(1, Math.round(1f * d)), if (look.light) 0x2A000000 else 0x33FFFFFF)
-                    }
+                root.findViewById<View>(R.id.worldControls).visibility = View.VISIBLE
+                fun pillBg() = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 7f * d
+                    setColor(if (look.light) 0x1A000000 else 0x28FFFFFF)
+                    setStroke(Math.max(1, Math.round(1f * d)), if (look.light) 0x2A000000 else 0x33FFFFFF)
                 }
+                root.findViewById<TextView>(R.id.worldTimer).apply {
+                    text = worldTimerText
+                    background = pillBg()
+                }
+                root.findViewById<TextView>(R.id.worldNext).background = pillBg()
             }
             if (cornerFocusId != 0) root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(v: View) {

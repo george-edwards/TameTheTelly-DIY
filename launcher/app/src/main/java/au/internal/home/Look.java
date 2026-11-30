@@ -209,6 +209,9 @@ final class Look {
         ((TextView) root.findViewById(R.id.cornerLabel)).setTextColor(text);
         TextView worldTimer = root.findViewById(R.id.worldTimer);
         if (worldTimer != null) worldTimer.setTextColor(text);
+        TextView worldNext = root.findViewById(R.id.worldNext);
+        if (worldNext != null) worldNext.setTextColor(text);
+        View worldControls = root.findViewById(R.id.worldControls);
         for (int id : new int[]{R.id.camBtn, R.id.modeBtn, R.id.timeBtn, R.id.remoteBtn, R.id.grownups})
             styleCornerIcon(root.findViewById(id), d);
         for (int id : new int[]{R.id.cam1, R.id.cam2}) {
@@ -231,7 +234,7 @@ final class Look {
                 dockSlot.addView(grid, new android.widget.FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             }
-            grid.setPaddingRelative(Math.round(44 * d), Math.round(4 * d), Math.round(40 * d), Math.round(18 * d));
+            grid.setPaddingRelative(Math.round(44 * d), Math.round(4 * d), Math.round(40 * d), Math.round(24 * d));
         } else {
             topBand.setLayoutParams(new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -256,26 +259,26 @@ final class Look {
                     Math.round(531 * d), ViewGroup.LayoutParams.MATCH_PARENT, 0f));
             right.setGravity(android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL);
             right.setPaddingRelative(0, Math.round(48 * d), Math.round(47 * d), Math.round(6 * d));
-            if (worldTimer != null && worldTimer.getParent() != rightWrap) {
-                ((ViewGroup) worldTimer.getParent()).removeView(worldTimer);
+            if (worldControls != null && worldControls.getParent() != rightWrap) {
+                ((ViewGroup) worldControls.getParent()).removeView(worldControls);
                 android.widget.FrameLayout.LayoutParams wlp = new android.widget.FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                         android.view.Gravity.TOP | android.view.Gravity.START);
                 wlp.topMargin = Math.round(13 * d);
-                rightWrap.addView(worldTimer, wlp);
+                rightWrap.addView(worldControls, wlp);
             }
         } else {
             rightWrap.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
             right.setGravity(android.view.Gravity.CENTER);
             right.setPaddingRelative(Math.round(10 * d), 0, Math.round(12 * d), 0);
-            if (worldTimer != null && worldTimer.getParent() != right) {
-                ((ViewGroup) worldTimer.getParent()).removeView(worldTimer);
+            if (worldControls != null && worldControls.getParent() != right) {
+                ((ViewGroup) worldControls.getParent()).removeView(worldControls);
                 LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 wlp.gravity = android.view.Gravity.END;
                 wlp.setMarginEnd(Math.round(6 * d));
                 wlp.bottomMargin = Math.round(8 * d);
-                right.addView(worldTimer, 0, wlp);
+                right.addView(worldControls, 0, wlp);
             }
         }
 

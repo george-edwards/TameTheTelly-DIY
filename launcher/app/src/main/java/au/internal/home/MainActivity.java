@@ -123,7 +123,8 @@ public class MainActivity extends Activity {
     private TextView devLabelHud;
     private boolean leftHome;
     private static final long RANDOM_PREFETCH_LEAD_MS = 10_000L;
-    private TextView worldTimer;
+    private View worldControls;
+    private TextView worldTimer, worldNext;
     private long worldTimerDeadlineMs;
     private WorldCams.Stream pendingRandomStream;
     private long lastWeather;
@@ -295,7 +296,9 @@ public class MainActivity extends Activity {
         findViewById(R.id.camGap).setVisibility(camOn[0] && camOn[1] ? View.VISIBLE : View.GONE);
         findViewById(R.id.rightWrap).setVisibility(camOn[0] || camOn[1] ? View.VISIBLE : View.GONE);
         updateWorldPrefetch();
+        worldControls = findViewById(R.id.worldControls);
         worldTimer = findViewById(R.id.worldTimer);
+        worldNext = findViewById(R.id.worldNext);
         if (worldTimer != null) {
             setupWorldTimerView(density);
             updateWorldTimerUi();
@@ -368,8 +371,11 @@ public class MainActivity extends Activity {
             }
             if (code == KeyEvent.KEYCODE_DPAD_LEFT) {
                 if (left != null) left.requestFocus();
-                else if (layoutMode == Look.Layout.HERO && worldTimer != null
-                        && worldTimer.getVisibility() == View.VISIBLE) worldTimer.requestFocus();
+                else if (layoutMode == Look.Layout.HERO && worldControls != null
+                        && worldControls.getVisibility() == View.VISIBLE) {
+                    if (worldNext != null) worldNext.requestFocus();
+                    else if (worldTimer != null) worldTimer.requestFocus();
+                }
                 return true;
             }
             if (code == KeyEvent.KEYCODE_DPAD_RIGHT) { if (right != null) right.requestFocus(); return true; }
@@ -577,7 +583,8 @@ public class MainActivity extends Activity {
         l.apply(findViewById(R.id.root), sky, layoutMode);
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(l.bg));
         glow.setLook(l);
-        if (worldTimer != null) styleWorldTimerBg(worldTimer.hasFocus());
+        if (worldTimer != null) styleWorldPillBg(worldTimerBg, worldTimer.hasFocus());
+        if (worldNext != null) styleWorldPillBg(worldNextBg, worldNext.hasFocus());
         adapter.notifyDataSetChanged();
     }
 
@@ -711,10 +718,10 @@ public class MainActivity extends Activity {
             desc = hasLocal ? "Show cameras" : "Show World cam";
         } else if (allWorld) {
             icon = R.drawable.ic_world;
-            desc = "Hide cameras (full-width apps)";
+            desc = "Hide cameras";
         } else {
             icon = R.drawable.ic_cam;
-            desc = "Switch to World cam";
+            desc = "Show World cam";
         }
         camBtn.setImageResource(icon);
         camBtn.setContentDescription(desc);
@@ -951,35 +958,39 @@ public class MainActivity extends Activity {
         return n <= 0 ? "Off" : String.valueOf(n);
     }
 
-    private android.graphics.drawable.GradientDrawable worldTimerBg;
+    private android.graphics.drawable.GradientDrawable worldTimerBg, worldNextBg;
 
-    private void styleWorldTimerBg(boolean focused) {
-        if (worldTimerBg == null) return;
+    private void styleWorldPillBg(android.graphics.drawable.GradientDrawable bg, boolean focused) {
+        if (bg == null) return;
         float d = getResources().getDisplayMetrics().density;
         boolean light = look != null && look.light;
         int idleFill = light ? 0x1A000000 : 0x28FFFFFF;
         int focusFill = light ? 0x2E000000 : 0x48FFFFFF;
         int idleStroke = light ? 0x2A000000 : 0x33FFFFFF;
         int focusStroke = light ? 0xCCB4532A : 0xCCFFD166;
-        worldTimerBg.setColor(focused ? focusFill : idleFill);
-        worldTimerBg.setStroke(Math.max(1, Math.round((focused ? 1.5f : 1f) * d)), focused ? focusStroke : idleStroke);
+        bg.setColor(focused ? focusFill : idleFill);
+        bg.setStroke(Math.max(1, Math.round((focused ? 1.5f : 1f) * d)), focused ? focusStroke : idleStroke);
     }
 
     private void setupWorldTimerView(float d) {
         worldTimerBg = new android.graphics.drawable.GradientDrawable();
         worldTimerBg.setCornerRadius(7f * d);
-        styleWorldTimerBg(false);
+        styleWorldPillBg(worldTimerBg, false);
         worldTimer.setBackground(worldTimerBg);
         worldTimer.setOnFocusChangeListener((v, has) -> {
             v.setPivotX(v.getWidth() / 2f);
             v.setPivotY(v.getHeight() / 2f);
             TileFx.animate(v, has ? 1.07f : 1f, 0);
-            styleWorldTimerBg(has);
+            styleWorldPillBg(worldTimerBg, has);
         });
         worldTimer.setOnKeyListener((v, code, ev) -> {
-            if (ev.getAction() != KeyEvent.ACTION_DOWN || layoutMode != Look.Layout.HERO) return false;
-            if (code == KeyEvent.KEYCODE_DPAD_RIGHT) { findViewById(R.id.camBtn).requestFocus(); return true; }
-            if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+            if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+            if (code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (worldNext != null) worldNext.requestFocus();
+                else if (layoutMode == Look.Layout.HERO) findViewById(R.id.camBtn).requestFocus();
+                return true;
+            }
+            if (layoutMode == Look.Layout.HERO && code == KeyEvent.KEYCODE_DPAD_DOWN) {
                 View hc = heroCam();
                 if (hc != null) hc.requestFocus();
                 return true;
@@ -997,6 +1008,41 @@ public class MainActivity extends Activity {
             worldTimerMenu();
             return true;
         });
+
+        if (worldNext != null) {
+            worldNextBg = new android.graphics.drawable.GradientDrawable();
+            worldNextBg.setCornerRadius(7f * d);
+            styleWorldPillBg(worldNextBg, false);
+            worldNext.setBackground(worldNextBg);
+            worldNext.setOnFocusChangeListener((v, has) -> {
+                v.setPivotX(v.getWidth() / 2f);
+                v.setPivotY(v.getHeight() / 2f);
+                TileFx.animate(v, has ? 1.07f : 1f, 0);
+                styleWorldPillBg(worldNextBg, has);
+            });
+            worldNext.setOnKeyListener((v, code, ev) -> {
+                if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (code == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    worldTimer.requestFocus();
+                    return true;
+                }
+                if (layoutMode == Look.Layout.HERO && code == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    findViewById(R.id.camBtn).requestFocus();
+                    return true;
+                }
+                if (layoutMode == Look.Layout.HERO && code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    View hc = heroCam();
+                    if (hc != null) hc.requestFocus();
+                    return true;
+                }
+                return false;
+            });
+            worldNext.setOnClickListener(v -> advanceWorldCams(+1));
+            worldNext.setOnLongClickListener(v -> {
+                worldCamMenu(0);
+                return true;
+            });
+        }
     }
 
     private void worldTimerMenu() {
@@ -1065,7 +1111,8 @@ public class MainActivity extends Activity {
     private void updateWorldTimerUi() {
         if (worldTimer == null) return;
         boolean show = camIsWorld != null && camIsWorld[0] && camOn != null && camOn[0] && fullscreenCam == null;
-        worldTimer.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (worldControls != null) worldControls.setVisibility(show ? View.VISIBLE : View.GONE);
+        else worldTimer.setVisibility(show ? View.VISIBLE : View.GONE);
         if (!show) return;
         if (worldCams.isPinned(0)) {
             worldTimer.setText("📌 Pinned");
@@ -1446,8 +1493,8 @@ public class MainActivity extends Activity {
         focus(to);
     }
 
-    /** Focus scrolling only brings a tile just into view, which leaves the first/last row a few px short of
-     *  the end: the fading edge then eats that row and its glow. On those rows, go all the way. */
+    /** Focus scrolling only brings a tile just into view, which can leave the first/last row (or a row in the
+     *  shorter HERO dock) partially clipped or missing its bottom glow. Snap cleanly in real pixels. */
     private void snapToEnds(int pos) {
         if (pos == RecyclerView.NO_POSITION || rows.isEmpty()) return;
         GridLayoutManager.SpanSizeLookup g = ((GridLayoutManager) grid.getLayoutManager()).getSpanSizeLookup();
@@ -1455,7 +1502,26 @@ public class MainActivity extends Activity {
         int first = firstAppPos();
         if (first >= 0 && row <= g.getSpanGroupIndex(first, SPANS)) {
             grid.smoothScrollToPosition(0);
-        } else if (row == g.getSpanGroupIndex(rows.size() - 1, SPANS)) {
+            return;
+        }
+        RecyclerView.ViewHolder vh = grid.findViewHolderForAdapterPosition(pos);
+        if (vh != null) {
+            View v = vh.itemView;
+            ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) v.getLayoutParams();
+            int top = v.getTop() - (lp != null ? lp.topMargin : 0);
+            int bottom = v.getBottom() + (lp != null ? lp.bottomMargin : 0);
+            int minTop = grid.getPaddingTop();
+            int maxBottom = grid.getHeight() - grid.getPaddingBottom();
+            if (bottom > maxBottom) {
+                grid.smoothScrollBy(0, bottom - maxBottom);
+                return;
+            }
+            if (top < minTop) {
+                grid.smoothScrollBy(0, top - minTop);
+                return;
+            }
+        }
+        if (row == g.getSpanGroupIndex(rows.size() - 1, SPANS)) {
             int rest = grid.computeVerticalScrollRange() - grid.computeVerticalScrollExtent() - grid.computeVerticalScrollOffset();
             if (rest > 0) grid.smoothScrollBy(0, rest);
         }
