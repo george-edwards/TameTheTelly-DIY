@@ -74,7 +74,17 @@ public class MainActivity extends Activity {
     }
 
     /** Tiles per row for this row's section. */
-    private int cols(Row r) { return r.type == T_FAV ? (wide ? 4 : 2) : (wide ? 6 : 3); }
+    private int cols(Row r) { return r.type == T_FAV ? (wideGrid() ? 4 : 2) : (wideGrid() ? 6 : 3); }
+
+    private boolean wideGrid() { return layoutMode != Look.Layout.DUAL; }
+
+    /** The single visible camera card in HERO mode, or null otherwise. */
+    private View heroCam() {
+        if (layoutMode != Look.Layout.HERO || camViews == null || camOn == null) return null;
+        if (camOn[0]) return camViews[0];
+        if (camOn[1]) return camViews[1];
+        return null;
+    }
 
     private AppStore store;
     private SharedPreferences prefs;
@@ -128,7 +138,7 @@ public class MainActivity extends Activity {
     private HomeConfig cfg;
     private boolean[] camOn;
     private Look look;
-    private boolean wide;           // no cameras: apps across the whole screen
+    private Look.Layout layoutMode = Look.Layout.DUAL; // DUAL (2 cams), HERO (1 cam / World Cam), WIDE (0 cams)
     private Glow glow;
     private ImageView modeBtn;
     private View grownUps;
@@ -274,6 +284,13 @@ public class MainActivity extends Activity {
                 if (has) showLabel(label);
                 else if (isLive) fadeLabel(label, 2_000);
             });
+            v.setOnKeyListener((x, code, ev) -> {
+                if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (fullscreenCam != null || devLabelSlot >= 0 || layoutMode != Look.Layout.HERO) return false;
+                if (code == KeyEvent.KEYCODE_DPAD_DOWN) { focus(firstAppPos()); return true; }
+                if (code == KeyEvent.KEYCODE_DPAD_UP) { grownUps.requestFocus(); return true; }
+                return false;
+            });
         }
         findViewById(R.id.camGap).setVisibility(camOn[0] && camOn[1] ? View.VISIBLE : View.GONE);
         findViewById(R.id.rightWrap).setVisibility(camOn[0] || camOn[1] ? View.VISIBLE : View.GONE);
@@ -283,7 +300,8 @@ public class MainActivity extends Activity {
             setupWorldTimerView(density);
             updateWorldTimerUi();
         }
-        wide = !camOn[0] && !camOn[1];
+        int activeCams = (camOn[0] ? 1 : 0) + (camOn[1] ? 1 : 0);
+        layoutMode = activeCams == 0 ? Look.Layout.WIDE : (activeCams == 1 ? Look.Layout.HERO : Look.Layout.DUAL);
         setLook(cfg.look());
 
         // Top corner, up from the top row of apps: Cameras toggle, Adult/Kids toggle, Kids' time, Remote buttons, and Settings.
@@ -343,8 +361,17 @@ public class MainActivity extends Activity {
         });
         btn.setOnKeyListener((v, code, ev) -> {
             if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
-            if (code == KeyEvent.KEYCODE_DPAD_DOWN) { focus(firstAppPos()); return true; }
-            if (code == KeyEvent.KEYCODE_DPAD_LEFT) { if (left != null) left.requestFocus(); return true; }
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                View hc = heroCam();
+                if (hc != null) hc.requestFocus(); else focus(firstAppPos());
+                return true;
+            }
+            if (code == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (left != null) left.requestFocus();
+                else if (layoutMode == Look.Layout.HERO && worldTimer != null
+                        && worldTimer.getVisibility() == View.VISIBLE) worldTimer.requestFocus();
+                return true;
+            }
             if (code == KeyEvent.KEYCODE_DPAD_RIGHT) { if (right != null) right.requestFocus(); return true; }
             return false;
         });
@@ -547,9 +574,10 @@ public class MainActivity extends Activity {
     /** Put a theme on Home: straight away, also while it's only being tried in Config's theme list. */
     void setLook(Look l) {
         look = l;
-        l.apply(findViewById(R.id.root), sky, wide);
+        l.apply(findViewById(R.id.root), sky, layoutMode);
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(l.bg));
         glow.setLook(l);
+        if (worldTimer != null) styleWorldTimerBg(worldTimer.hasFocus());
         adapter.notifyDataSetChanged();
     }
 
@@ -630,10 +658,20 @@ public class MainActivity extends Activity {
         fullscreenCam = goFull ? cam : null;
         int vis = goFull ? View.GONE : View.VISIBLE;
         findViewById(R.id.left).setVisibility(vis);
+        findViewById(R.id.corner).setVisibility(vis);
         findViewById(R.id.camGap).setVisibility(goFull || !(camOn[0] && camOn[1]) ? View.GONE : View.VISIBLE);
-        View right = findViewById(R.id.right);
-        float d = getResources().getDisplayMetrics().density;
-        right.setPadding(goFull ? 0 : (int) (10 * d), 0, goFull ? 0 : (int) (12 * d), 0);
+        if (goFull) {
+            findViewById(R.id.dockSlot).setVisibility(View.GONE);
+            findViewById(R.id.topBand).setLayoutParams(new android.widget.LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            findViewById(R.id.rightWrap).setLayoutParams(new android.widget.LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            android.widget.LinearLayout right = findViewById(R.id.right);
+            right.setGravity(Gravity.CENTER);
+            right.setPadding(0, 0, 0, 0);
+        } else {
+            look.apply(findViewById(R.id.root), sky, layoutMode);
+        }
         cam.setClipToOutline(!goFull);   // square corners when it fills the screen
         int fullSlot = -1;
         for (int i = 0; i < camViews.length; i++) {
@@ -913,18 +951,40 @@ public class MainActivity extends Activity {
         return n <= 0 ? "Off" : String.valueOf(n);
     }
 
+    private android.graphics.drawable.GradientDrawable worldTimerBg;
+
+    private void styleWorldTimerBg(boolean focused) {
+        if (worldTimerBg == null) return;
+        float d = getResources().getDisplayMetrics().density;
+        boolean light = look != null && look.light;
+        int idleFill = light ? 0x1A000000 : 0x28FFFFFF;
+        int focusFill = light ? 0x2E000000 : 0x48FFFFFF;
+        int idleStroke = light ? 0x2A000000 : 0x33FFFFFF;
+        int focusStroke = light ? 0xCCB4532A : 0xCCFFD166;
+        worldTimerBg.setColor(focused ? focusFill : idleFill);
+        worldTimerBg.setStroke(Math.max(1, Math.round((focused ? 1.5f : 1f) * d)), focused ? focusStroke : idleStroke);
+    }
+
     private void setupWorldTimerView(float d) {
-        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
-        bg.setColor(0x28FFFFFF);
-        bg.setCornerRadius(7f * d);
-        bg.setStroke(Math.max(1, Math.round(1f * d)), 0x33FFFFFF);
-        worldTimer.setBackground(bg);
+        worldTimerBg = new android.graphics.drawable.GradientDrawable();
+        worldTimerBg.setCornerRadius(7f * d);
+        styleWorldTimerBg(false);
+        worldTimer.setBackground(worldTimerBg);
         worldTimer.setOnFocusChangeListener((v, has) -> {
             v.setPivotX(v.getWidth() / 2f);
             v.setPivotY(v.getHeight() / 2f);
             TileFx.animate(v, has ? 1.07f : 1f, 0);
-            bg.setColor(has ? 0x48FFFFFF : 0x28FFFFFF);
-            bg.setStroke(Math.max(1, Math.round((has ? 1.5f : 1f) * d)), has ? 0xCCFFD166 : 0x33FFFFFF);
+            styleWorldTimerBg(has);
+        });
+        worldTimer.setOnKeyListener((v, code, ev) -> {
+            if (ev.getAction() != KeyEvent.ACTION_DOWN || layoutMode != Look.Layout.HERO) return false;
+            if (code == KeyEvent.KEYCODE_DPAD_RIGHT) { findViewById(R.id.camBtn).requestFocus(); return true; }
+            if (code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                View hc = heroCam();
+                if (hc != null) hc.requestFocus();
+                return true;
+            }
+            return false;
         });
         worldTimer.setOnClickListener(v -> {
             boolean on = !worldCams.autoAdvanceOn();
@@ -1457,7 +1517,9 @@ public class MainActivity extends Activity {
                 if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
                 if (code == KeyEvent.KEYCODE_MENU && movingPkg == null) { showMenu(app); return true; }
                 if (code == KeyEvent.KEYCODE_DPAD_UP && movingPkg == null && inTopRow(getBindingAdapterPosition())) {
-                    grownUps.requestFocus();   // not left to focus search, which can pick a camera instead
+                    View hc = heroCam();
+                    if (hc != null) hc.requestFocus();
+                    else grownUps.requestFocus();   // not left to focus search, which can pick a camera instead
                     return true;
                 }
                 if (movingPkg == null || !movingPkg.equals(app.pkg)) return false;

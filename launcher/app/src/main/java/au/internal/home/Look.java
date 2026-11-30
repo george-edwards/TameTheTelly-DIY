@@ -12,11 +12,17 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * Home's themes (Config > Theme) and its two layouts: apps beside the cameras, or apps across the whole screen when
- * cameras are off. A theme is a time-of-day sky (Sky), text and surface colours, how focused tiles glow, and the
+ * Home's themes (Config > Theme) and its three layouts:
+ * - DUAL: apps beside two stacked cameras (50/50 split)
+ * - HERO: editorial clock/greeting/weather/bins on top-left beside a single large 16:9 camera (World Cam or 1 RTSP),
+ *         with the full-width app dock underneath
+ * - WIDE: apps and header across the whole screen when cameras are off
+ *
+ * A theme is a time-of-day sky (Sky), text and surface colours, how focused tiles glow, and the
  * clock's typeface. The bedtime scenes and the scene tile are the same in every theme.
  */
 final class Look {
+    enum Layout { DUAL, HERO, WIDE }
     final String id, name;
     /** Sky keys, as in Sky: {gradient top-left, bottom-right, glow colour, glow alpha}, midnight round to midnight. */
     final int[][] sky;
@@ -160,32 +166,49 @@ final class Look {
 
     // ---------- putting it on screen ----------
 
-    /**
-     * Colour Home's views (activity_main) and lay them out: `wide` when there are no cameras, so the apps and the
-     * header run across the whole screen. Tiles and section headers are coloured as they're bound (MainActivity).
-     */
+    /** Convenience overload for callers that only distinguish split vs full-width. */
     void apply(View root, Sky sky, boolean wide) {
+        apply(root, sky, wide ? Layout.WIDE : Layout.DUAL);
+    }
+
+    /**
+     * Colour Home's views (activity_main) and arrange them for DUAL (2 stacked cams), HERO (1 cam / World Cam on top
+     * right + editorial info block on top left + full-width app dock below), or WIDE (no cameras).
+     * Tiles and section headers are coloured as they're bound (MainActivity).
+     */
+    void apply(View root, Sky sky, Layout layout) {
         android.content.Context c = root.getContext();
         float d = c.getResources().getDisplayMetrics().density;
-        root.findViewById(R.id.root).setBackground(sky);
-        root.findViewById(R.id.left).setBackground(null);
+        boolean wide = layout == Layout.WIDE;
+        boolean hero = layout == Layout.HERO;
+        boolean wideGrid = wide || hero;
+
+        ViewGroup rootView = root.findViewById(R.id.root);
+        rootView.setBackground(sky);
+        ViewGroup left = root.findViewById(R.id.left);
+        left.setBackground(null);
         sky.setLook(this);
 
         RollingClock clock = root.findViewById(R.id.clock);
-        clock.setLook(c.getResources().getFont(clockFont), text, wide ? clockSp * 1.15f : clockSp);
+        float clockScale = hero ? 1.18f : (wide ? 1.15f : 1f);
+        clock.setLook(c.getResources().getFont(clockFont), text, clockSp * clockScale);
         FitText greeting = root.findViewById(R.id.greeting);
         greeting.setTypeface(c.getResources().getFont(greetingFont));
-        float gMax = wide ? greetingSp * 1.2f : greetingSp;
+        float gMax = wideGrid ? greetingSp * 1.2f : greetingSp;
         greeting.setRange(gMax * 0.7f, gMax);
         greeting.getLayoutParams().height = Math.round(gMax * 1.35f * d);
         greeting.setTextColor(text);
-        ((TextView) root.findViewById(R.id.date)).setTextColor(soft);
+        TextView date = root.findViewById(R.id.date);
+        date.setTextColor(soft);
         FitText weather = root.findViewById(R.id.weather);
         weather.setTextColor(muted);
         weather.setCompoundDrawableTintList(light ? ColorStateList.valueOf(muted) : null);
         ((TextView) root.findViewById(R.id.binsText)).setTextColor(muted);
-        root.findViewById(R.id.divider).setBackgroundColor(divider);
+        View dividerView = root.findViewById(R.id.divider);
+        dividerView.setBackgroundColor(divider);
         ((TextView) root.findViewById(R.id.cornerLabel)).setTextColor(text);
+        TextView worldTimer = root.findViewById(R.id.worldTimer);
+        if (worldTimer != null) worldTimer.setTextColor(text);
         for (int id : new int[]{R.id.camBtn, R.id.modeBtn, R.id.timeBtn, R.id.remoteBtn, R.id.grownups})
             styleCornerIcon(root.findViewById(id), d);
         for (int id : new int[]{R.id.cam1, R.id.cam2}) {
@@ -194,32 +217,119 @@ final class Look {
             ((TextView) cam.findViewById(R.id.state)).setTextColor(muted);
         }
 
-        // Layout: the weather and bins sit under the date beside the cameras, or at the far right when wide.
-        View glance = root.findViewById(R.id.glance);
-        ViewGroup header = root.findViewById(R.id.header), stack = root.findViewById(R.id.stack);
-        ViewGroup to = wide ? header : stack;
-        if (glance.getParent() != to) {
+        // Top band vs bottom full-width app dock.
+        View topBand = root.findViewById(R.id.topBand);
+        ViewGroup dockSlot = root.findViewById(R.id.dockSlot);
+        LinearLayout content = root.findViewById(R.id.content);
+        View grid = root.findViewById(R.id.grid);
+        if (hero) {
+            topBand.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0f));
+            dockSlot.setVisibility(View.VISIBLE);
+            if (grid.getParent() != dockSlot) {
+                ((ViewGroup) grid.getParent()).removeView(grid);
+                dockSlot.addView(grid, new android.widget.FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+            grid.setPaddingRelative(Math.round(44 * d), Math.round(4 * d), Math.round(40 * d), Math.round(18 * d));
+        } else {
+            topBand.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            dockSlot.setVisibility(View.GONE);
+            if (grid.getParent() != content) {
+                ((ViewGroup) grid.getParent()).removeView(grid);
+                LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
+                glp.topMargin = Math.round(6 * d);
+                content.addView(grid, glp);
+            }
+            grid.setPaddingRelative(Math.round((wide ? 44 : 22) * d), Math.round(14 * d),
+                    Math.round((wide ? 40 : 18) * d), Math.round(28 * d));
+        }
+
+        // Right camera pane + World Cam timer placement.
+        ViewGroup rightWrap = root.findViewById(R.id.rightWrap);
+        LinearLayout right = root.findViewById(R.id.right);
+        if (hero) {
+            // 484dp wide x 272dp tall (16:9) + 47dp end padding aligns flush with the 4th Favourite tile below.
+            rightWrap.setLayoutParams(new LinearLayout.LayoutParams(
+                    Math.round(531 * d), ViewGroup.LayoutParams.MATCH_PARENT, 0f));
+            right.setGravity(android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL);
+            right.setPaddingRelative(0, Math.round(48 * d), Math.round(47 * d), Math.round(6 * d));
+            if (worldTimer != null && worldTimer.getParent() != rightWrap) {
+                ((ViewGroup) worldTimer.getParent()).removeView(worldTimer);
+                android.widget.FrameLayout.LayoutParams wlp = new android.widget.FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                        android.view.Gravity.TOP | android.view.Gravity.START);
+                wlp.topMargin = Math.round(13 * d);
+                rightWrap.addView(worldTimer, wlp);
+            }
+        } else {
+            rightWrap.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            right.setGravity(android.view.Gravity.CENTER);
+            right.setPaddingRelative(Math.round(10 * d), 0, Math.round(12 * d), 0);
+            if (worldTimer != null && worldTimer.getParent() != right) {
+                ((ViewGroup) worldTimer.getParent()).removeView(worldTimer);
+                LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                wlp.gravity = android.view.Gravity.END;
+                wlp.setMarginEnd(Math.round(6 * d));
+                wlp.bottomMargin = Math.round(8 * d);
+                right.addView(worldTimer, 0, wlp);
+            }
+        }
+
+        // Header + glance layout.
+        LinearLayout header = root.findViewById(R.id.header);
+        LinearLayout stack = root.findViewById(R.id.stack);
+        LinearLayout glance = root.findViewById(R.id.glance);
+        header.setOrientation(hero ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+        header.setGravity(hero ? (android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL)
+                : android.view.Gravity.CENTER_VERTICAL);
+        dividerView.setVisibility(hero ? View.GONE : View.VISIBLE);
+        if (hero) {
+            stack.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            stack.setPaddingRelative(0, Math.round(6 * d), 0, 0);
+        } else {
+            stack.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            stack.setPaddingRelative(Math.round(18 * d), 0, 0, 0);
+        }
+
+        ViewGroup glanceParent = wide ? header : stack;
+        if (glance.getParent() != glanceParent) {
             ((ViewGroup) glance.getParent()).removeView(glance);
             if (wide) {
                 header.addView(glance, new LinearLayout.LayoutParams(Math.round(340 * d), -2));
-            } else stack.addView(glance, new LinearLayout.LayoutParams(-1, -2));
+            } else {
+                stack.addView(glance, new LinearLayout.LayoutParams(-1, -2));
+            }
         }
-        ((LinearLayout) glance).setGravity(wide ? android.view.Gravity.END : android.view.Gravity.START);
-        weather.setRange(wide ? 12 : 10.5f, wide ? 15 : 13);
-        weather.getLayoutParams().height = Math.round((wide ? 24 : 21) * d);
-        ((TextView) root.findViewById(R.id.date)).setTextSize(TypedValue.COMPLEX_UNIT_SP, wide ? 15.5f : 13.5f);
-        header.setPaddingRelative(Math.round((wide ? 52 : 30) * d), 0, Math.round((wide ? 44 : 24) * d), 0);
-        View grid = root.findViewById(R.id.grid);
-        grid.setPaddingRelative(Math.round((wide ? 44 : 22) * d), grid.getPaddingTop(), Math.round((wide ? 40 : 18) * d),
-                grid.getPaddingBottom());
-        // Room above the header for the Grown-ups button in the corner.
-        View content = root.findViewById(R.id.content);
-        content.setPadding(0, Math.round((wide ? 50 : 40) * d), 0, 0);
-        View gu = root.findViewById(R.id.corner);
-        android.widget.FrameLayout.LayoutParams glp = (android.widget.FrameLayout.LayoutParams) gu.getLayoutParams();
-        glp.topMargin = Math.round((wide ? 16 : 10) * d);
-        glp.setMarginEnd(Math.round((wide ? 34 : 14) * d));
-        gu.setLayoutParams(glp);
+        glance.setGravity(wide ? android.view.Gravity.END : android.view.Gravity.START);
+        glance.setPadding(0, hero ? Math.round(10 * d) : 0, 0, 0);
+
+        weather.setRange(wideGrid ? 12 : 10.5f, wide ? 15 : (hero ? 14.5f : 13));
+        weather.getLayoutParams().height = Math.round((wideGrid ? 24 : 21) * d);
+        date.setTextSize(TypedValue.COMPLEX_UNIT_SP, wide ? 15.5f : (hero ? 15f : 13.5f));
+        header.setPaddingRelative(
+                Math.round((wide ? 52 : (hero ? 51 : 30)) * d), 0,
+                Math.round((wide ? 44 : 24) * d), 0);
+
+        content.setGravity(hero ? android.view.Gravity.CENTER_VERTICAL : android.view.Gravity.TOP);
+        content.setPadding(0, Math.round((wide ? 50 : (hero ? 44 : 40)) * d), 0, hero ? Math.round(6 * d) : 0);
+
+        // Corner icons: top-right of screen in HERO/WIDE, top-right of left column in DUAL.
+        View corner = root.findViewById(R.id.corner);
+        ViewGroup cornerParent = hero ? rootView : left;
+        if (corner.getParent() != cornerParent) {
+            ((ViewGroup) corner.getParent()).removeView(corner);
+            cornerParent.addView(corner);
+        }
+        android.widget.FrameLayout.LayoutParams clp = (android.widget.FrameLayout.LayoutParams) corner.getLayoutParams();
+        clp.gravity = android.view.Gravity.TOP | android.view.Gravity.END;
+        clp.topMargin = Math.round((wide ? 16 : (hero ? 12 : 10)) * d);
+        clp.setMarginEnd(Math.round((wide ? 34 : (hero ? 47 : 14)) * d));
+        corner.setLayoutParams(clp);
     }
 
     /** A corner icon button: quiet outlined circle when idle, hollow orange tint when activated (Adult mode), solid fill when focused. */

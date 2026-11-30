@@ -25,7 +25,8 @@ class AfterTest {
 
     internal inner class Screen(minute: Int, greeting: String, date: String, wxText: String, wxCode: Int, wxDay: Boolean,
                        bins: Array<String>? = null, backlight: Float = 1f, val look: Look = Look.TWILIGHT,
-                       val wide: Boolean = false, cornerFocusId: Int = 0) {
+                       val wide: Boolean = false, val layout: Look.Layout = if (wide) Look.Layout.WIDE else Look.Layout.DUAL,
+                       cornerFocusId: Int = 0, worldTimerText: String? = null, cam1Name: String = "Front door") {
         val ctx = paparazzi.context
         // The TV backlight can't be rendered, so it's simulated: black over the whole frame, sized so the
         // result is the panel's light output scaled by `backlight` (linear light, sRGB-encoded frame).
@@ -41,15 +42,28 @@ class AfterTest {
         val frames = HashMap<Int, TileFrame>()
         val initial = HashMap<Int, Float>()       // position -> scale applied at bind
         private val rows = ArrayList<Any>()
+        private val wideGrid = layout != Look.Layout.DUAL
 
         init {
             // All scenes use 5 Nov 2026's sun at Rankin Park (sunrise 5:51, sunset 7:22 pm, dark 8:20 pm).
             sky.setSun(-32.9252, 151.6802, java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Australia/Sydney"))
                 .apply { clear(); set(2026, 10, 5, 12, 0) })
             sky.setTime(minute); sky.setMood(Sky.moodFor(wxCode))
-            root.findViewById<View>(R.id.left).background = sky
-            root.findViewById<View>(R.id.right).visibility = if (wide) View.GONE else View.VISIBLE
-            look.apply(root, sky, wide)
+            root.findViewById<View>(R.id.rightWrap).visibility = if (layout == Look.Layout.WIDE) View.GONE else View.VISIBLE
+            root.findViewById<View>(R.id.cam2).visibility = if (layout == Look.Layout.DUAL) View.VISIBLE else View.GONE
+            root.findViewById<View>(R.id.camGap).visibility = if (layout == Look.Layout.DUAL) View.VISIBLE else View.GONE
+            look.apply(root, sky, layout)
+            if (worldTimerText != null) {
+                root.findViewById<TextView>(R.id.worldTimer).apply {
+                    visibility = View.VISIBLE
+                    text = worldTimerText
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 7f * d
+                        setColor(if (look.light) 0x1A000000 else 0x28FFFFFF)
+                        setStroke(Math.max(1, Math.round(1f * d)), if (look.light) 0x2A000000 else 0x33FFFFFF)
+                    }
+                }
+            }
             if (cornerFocusId != 0) root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(v: View) {
                     val btn = root.findViewById<View>(cornerFocusId)
@@ -67,7 +81,7 @@ class AfterTest {
             Bins.show(root.findViewById(R.id.bins), bins)
             fakeFeed(root.findViewById(R.id.cam1), camFrame(ctx, "cam1"))
             fakeFeed(root.findViewById(R.id.cam2), camFrame(ctx, "cam2"))
-            root.findViewById<View>(R.id.cam1).findViewById<TextView>(R.id.name).text = "Front door"
+            root.findViewById<View>(R.id.cam1).findViewById<TextView>(R.id.name).text = cam1Name
             root.findViewById<View>(R.id.cam2).findViewById<TextView>(R.id.name).text = "Playroom"
 
             rows.add("Favourites"); rows.addAll(FAKE_APPS.filter { it.fav }); rows.add("All apps"); rows.addAll(FAKE_APPS.filter { !it.fav })
@@ -76,7 +90,7 @@ class AfterTest {
             grid.layoutManager = GridLayoutManager(ctx, 12).apply {
                 spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {   // as MainActivity.cols
                     override fun getSpanSize(p: Int) = when (val r = rows[p]) {
-                        is String -> 12; is FakeApp -> if (r.fav) (if (wide) 3 else 6) else (if (wide) 2 else 4); else -> 4 }
+                        is String -> 12; is FakeApp -> if (r.fav) (if (wideGrid) 3 else 6) else (if (wideGrid) 2 else 4); else -> 4 }
                 }
             }
             grid.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
@@ -157,6 +171,27 @@ class AfterTest {
         s.focusTile(1, TileFx.FOCUS)
         s.parallaxToward(-0.75f, -0.3f)
         paparazzi.snapshot(s.root, "5-bin-night-landfill")
+    }
+
+    /** Single-camera / World Cam HERO layout: editorial top-left + big 16:9 cam top-right + wide app dock below. */
+    @Test fun heroWorldCam() {
+        for (look in listOf(Look.TWILIGHT, Look.PAPER, Look.AURORA, Look.FOREST)) {
+            val day = Screen(10 * 60 + 30, "Good morning, Smith family", "Monday 2 November",
+                "21° Mostly sunny  ·  ↑26° ↓15°", 1, true, look = look, layout = Look.Layout.HERO,
+                worldTimerText = "⏱ 4:32", cam1Name = "Shibuya Crossing · Tokyo")
+            day.clock("10:30", "10:30", 1f)
+            day.focusTile(1, TileFx.FOCUS)
+            day.parallaxToward(-0.6f, -0.3f)
+            paparazzi.snapshot(day.root, "hero-${look.id}-day")
+
+            val night = Screen(19 * 60 + 45, "Good evening, Smith family", "Thursday 5 November",
+                "18° Clear  ·  ↑25° ↓13°", 0, false, bins = arrayOf(Bins.GREEN, Bins.RED),
+                look = look, layout = Look.Layout.HERO, worldTimerText = "⏱ 2:15", cam1Name = "Venice Grand Canal · Italy")
+            night.clock("7:45", "7:45", 1f)
+            night.focusTile(2, TileFx.FOCUS)
+            night.parallaxToward(-0.2f, -0.2f)
+            paparazzi.snapshot(night.root, "hero-${look.id}-night-bins")
+        }
     }
 
     /** Every theme, beside the cameras and across the whole screen, by day and at bedtime. */
