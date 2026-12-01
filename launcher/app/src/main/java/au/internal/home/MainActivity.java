@@ -1383,7 +1383,7 @@ public class MainActivity extends Activity {
         modeBtnAdult = adult;
         modeBtn.setImageResource(adult ? R.drawable.ic_adult : R.drawable.ic_child);
         modeBtn.setActivated(adult);
-        modeBtn.setContentDescription(adult ? "Adult mode on (OK for kids)" : "Switch to adult mode");
+        modeBtn.setContentDescription(adult ? "Adult mode on" : "Switch to adult mode");
         if (modeBtn.hasFocus()) cornerLabel.setText(modeBtn.getContentDescription());
     }
 

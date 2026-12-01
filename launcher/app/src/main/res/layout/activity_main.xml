@@ -68,7 +68,7 @@
                     <au.internal.home.FadeGrid android:id="@+id/grid"
                         android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
                         android:layout_marginTop="6dp" android:overScrollMode="never"
-                        android:clipToPadding="false" android:clipChildren="false"
+                        android:clipToPadding="false"
                         android:paddingStart="22dp" android:paddingEnd="18dp" android:paddingTop="14dp" android:paddingBottom="28dp"
                         android:descendantFocusability="afterDescendants"/>
                 </LinearLayout>
