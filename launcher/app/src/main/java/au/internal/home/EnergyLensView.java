@@ -39,12 +39,16 @@ public final class EnergyLensView extends View {
     private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint ribbonPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint edgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint capPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint particlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint sparkPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private final RectF cardRect = new RectF();
+    private final RectF capRect = new RectF();
     private final Path ribbonPath = new Path();
+    private final Path edgePath = new Path();
     private final Path sparkPath = new Path();
 
     private Typeface tfRegular = Typeface.DEFAULT;
@@ -64,8 +68,10 @@ public final class EnergyLensView extends View {
 
         borderPaint.setStyle(Paint.Style.STROKE);
         ringPaint.setStyle(Paint.Style.STROKE);
-        ribbonPaint.setStyle(Paint.Style.STROKE);
-        ribbonPaint.setStrokeCap(Paint.Cap.ROUND);
+        ribbonPaint.setStyle(Paint.Style.FILL);
+        edgePaint.setStyle(Paint.Style.STROKE);
+        edgePaint.setStrokeCap(Paint.Cap.ROUND);
+        capPaint.setStyle(Paint.Style.FILL);
         sparkPaint.setStyle(Paint.Style.STROKE);
         sparkPaint.setStrokeCap(Paint.Cap.ROUND);
         sparkPaint.setStrokeJoin(Paint.Join.ROUND);
@@ -211,16 +217,41 @@ public final class EnergyLensView extends View {
         canvas.drawCircle(cx, cy, nodeR * 1.65f, glowPaint);
         glowPaint.setShader(null);
 
-        // Draw up to 5 Bezier flow ribbons (top 4 + Other)
+        // Draw up to 5 proportional filled Sankey Bezier bands (top 4 + Other)
         List<EnergyClient.Flow> flows = isKwh ? period.flows : snap.flows;
         int count = Math.min(5, flows.size());
-        float totalVal = Math.max(0.01f, isKwh ? period.totalKwh : snap.gridW);
+        float totalVal = 0f;
+        for (int i = 0; i < count; i++) totalVal += Math.max(0f, flows.get(i).watts);
+        totalVal = Math.max(0.01f, Math.max(totalVal, isKwh ? period.totalKwh : snap.gridW));
 
-        float endX = w * 0.715f;
-        float labelX = w * 0.748f;
-        float topY = count >= 5 ? h * 0.215f : h * 0.255f;
+        float endX = w * 0.708f;
+        float capW = 3.5f * d;
+        float labelX = endX + capW + 9f * d;
+        float topY = count >= 5 ? h * 0.215f : h * 0.250f;
         float botY = count >= 5 ? h * 0.875f : h * 0.845f;
+        float rowPitch = count > 1 ? (botY - topY) / (count - 1) : h * 0.50f;
 
+        // Allocate true proportional band heights so big loads look like lush rivers and tiny loads like delicate threads
+        float minBand = 2.0f * d;
+        float leftGap = 1.5f * d;
+        float leftBudget = Math.max(count * minBand, Math.min(nodeR * 1.62f, h * 0.56f) - (count - 1) * leftGap);
+        float maxRightBand = Math.min(h * 0.44f, rowPitch * 0.84f);
+
+        float[] leftH = new float[count];
+        float[] rightH = new float[count];
+        float sumLeft = 0f;
+        for (int i = 0; i < count; i++) {
+            float share = Math.max(0f, flows.get(i).watts) / totalVal;
+            float lh = minBand + share * Math.max(0f, leftBudget - count * minBand);
+            leftH[i] = lh;
+            sumLeft += lh;
+            // Right end scales proportionally up to rowPitch * 0.84 (never collides with neighbours)
+            rightH[i] = Math.min(maxRightBand, Math.max(minBand, lh * 1.15f));
+        }
+
+        // Stack all bands cleanly top-to-bottom emerging from behind the GRID circle's right hemisphere
+        float startX = cx + nodeR * 0.68f;
+        float curLeftY = cy - (sumLeft + (count - 1) * leftGap) * 0.5f;
         float phase = (animate && !isKwh) ? ((SystemClock.uptimeMillis() % 4_200L) / 4_200f) : 0.35f;
 
         for (int i = 0; i < count; i++) {
@@ -228,44 +259,59 @@ public final class EnergyLensView extends View {
             int col = flow.isOther ? palette[4] : palette[Math.min(i, 3)];
             float tY = count == 1 ? 0.5f : (i / (float) (count - 1));
             float targetY = topY + (botY - topY) * tY;
-            float startAngle = (tY - 0.5f) * 1.05f;
-            float startX = cx + (float) Math.cos(startAngle) * (nodeR * 0.96f);
-            float startY = cy + (float) Math.sin(startAngle) * (nodeR * 0.96f);
 
-            float share = Math.max(0.05f, Math.min(1f, flow.watts / totalVal));
-            float maxStroke = count >= 5 ? 14.5f : 18f;
-            float strokeW = (3.8f + share * maxStroke) * d;
+            float y0Top = curLeftY;
+            float y0Bot = curLeftY + leftH[i];
+            float y0Mid = (y0Top + y0Bot) * 0.5f;
+            curLeftY = y0Bot + leftGap;
 
-            float ctrl1X = startX + (endX - startX) * 0.44f;
-            float ctrl2X = startX + (endX - startX) * 0.58f;
+            float y1Top = targetY - rightH[i] * 0.5f;
+            float y1Bot = targetY + rightH[i] * 0.5f;
 
+            float ctrl1X = startX + (endX - startX) * 0.46f;
+            float ctrl2X = startX + (endX - startX) * 0.56f;
+
+            // Filled proportional Sankey ribbon
             ribbonPath.reset();
-            ribbonPath.moveTo(startX, startY);
-            ribbonPath.cubicTo(ctrl1X, startY, ctrl2X, targetY, endX, targetY);
+            ribbonPath.moveTo(startX, y0Top);
+            ribbonPath.cubicTo(ctrl1X, y0Top, ctrl2X, y1Top, endX, y1Top);
+            ribbonPath.lineTo(endX, y1Bot);
+            ribbonPath.cubicTo(ctrl2X, y1Bot, ctrl1X, y0Bot, startX, y0Bot);
+            ribbonPath.close();
 
-            ribbonPaint.setStrokeWidth(strokeW);
             ribbonPaint.setShader(new LinearGradient(
-                    startX, startY, endX, targetY,
-                    withAlpha(col, light ? 120 : 145),
-                    withAlpha(col, light ? 185 : 210),
+                    startX, y0Mid, endX, targetY,
+                    withAlpha(col, light ? 95 : 115),
+                    withAlpha(col, light ? 175 : 195),
                     Shader.TileMode.CLAMP));
             canvas.drawPath(ribbonPath, ribbonPaint);
             ribbonPaint.setShader(null);
 
-            ribbonPaint.setStrokeWidth(Math.max(1.1f * d, strokeW * 0.16f));
-            ribbonPaint.setColor(withAlpha(light ? Color.WHITE : col, light ? 110 : 200));
-            canvas.drawPath(ribbonPath, ribbonPaint);
+            // Subtle crisp top sheen edge
+            edgePath.reset();
+            edgePath.moveTo(startX, y0Top);
+            edgePath.cubicTo(ctrl1X, y0Top, ctrl2X, y1Top, endX, y1Top);
+            edgePaint.setStrokeWidth(1.0f * d);
+            edgePaint.setColor(withAlpha(light ? col : Color.WHITE, light ? 120 : 70));
+            canvas.drawPath(edgePath, edgePaint);
 
-            // Drifting luminous particles on Live Power view
+            // Colored vertical Sankey end-cap bar beside the label (like HA Energy Flow)
+            float capHalf = Math.max(rightH[i] * 0.5f, 9f * d);
+            capRect.set(endX, targetY - capHalf, endX + capW, targetY + capHalf);
+            capPaint.setColor(withAlpha(col, 235));
+            canvas.drawRoundRect(capRect, 1.8f * d, 1.8f * d, capPaint);
+
+            // Gently drifting luminous particles along the band centerline on Live Power view
             if (!isKwh && flow.watts >= 1f) {
+                float share = flow.watts / totalVal;
                 int dots = share > 0.35f ? 3 : 2;
-                float dotR = Math.max(1.5f * d, Math.min(2.6f * d, strokeW * 0.18f));
+                float dotR = Math.max(1.4f * d, Math.min(3.0f * d, rightH[i] * 0.14f));
                 for (int k = 0; k < dots; k++) {
                     float u = (phase + (k / (float) dots) + i * 0.17f) % 1f;
                     float px = cubic(startX, ctrl1X, ctrl2X, endX, u);
-                    float py = cubic(startY, startY, targetY, targetY, u);
+                    float py = cubic(y0Mid, y0Mid, targetY, targetY, u);
                     float fade = (float) Math.sin(u * Math.PI);
-                    particlePaint.setColor(withAlpha(Color.WHITE, Math.round(220 * fade)));
+                    particlePaint.setColor(withAlpha(Color.WHITE, Math.round(215 * fade)));
                     canvas.drawCircle(px, py, dotR, particlePaint);
                 }
             }
