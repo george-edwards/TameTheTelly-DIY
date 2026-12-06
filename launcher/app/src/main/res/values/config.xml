@@ -15,6 +15,13 @@
     <!-- (TV menu) World Cams: public live streams in any camera slot that has no local RTSP address. -->
     <string name="world_cams" translatable="false">off</string>
     <string name="world_cams_url" translatable="false">https://raw.githubusercontent.com/george-edwards/TameTheTelly-DIY/main/streams.json</string>
+    <!-- Live Energy Lens (Home Assistant): set ha_url + ha_token via adb SET to show live power flow in the HERO pane. -->
+    <string name="energy" translatable="false">off</string>
+    <string name="ha_url" translatable="false"></string>
+    <string name="ha_token" translatable="false"></string>
+    <string name="ha_grid_power" translatable="false">sensor.master_power_positive</string>
+    <string name="ha_grid_energy" translatable="false"></string>
+    <string name="ha_energy_devices" translatable="false"></string>
     <!-- Self-updater manifest (Settings > Check for updates). Blank disables the menu item. -->
     <string name="update_url" translatable="false">https://raw.githubusercontent.com/george-edwards/TameTheTelly-DIY/main/latest.json</string>
     <!-- (TV menu: Settings > Updates) Automatic background updates ("on") or manual only ("off"). -->

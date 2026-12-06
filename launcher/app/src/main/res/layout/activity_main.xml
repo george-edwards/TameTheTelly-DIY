@@ -85,6 +85,10 @@
                     <ImageView android:id="@+id/camBtn" android:layout_width="30dp" android:layout_height="30dp"
                         android:padding="6dp" android:src="@drawable/ic_cam"
                         android:focusable="true" android:clickable="true" android:contentDescription="Cameras"/>
+                    <ImageView android:id="@+id/energyBtn" android:layout_width="30dp" android:layout_height="30dp"
+                        android:layout_marginStart="8dp" android:padding="6dp" android:src="@drawable/ic_bolt"
+                        android:focusable="true" android:clickable="true" android:contentDescription="Live power"
+                        android:visibility="gone"/>
                     <ImageView android:id="@+id/modeBtn" android:layout_width="30dp" android:layout_height="30dp"
                         android:layout_marginStart="8dp" android:padding="6dp" android:src="@drawable/ic_child"
                         android:focusable="true" android:clickable="true" android:contentDescription="Switch to adult mode"/>
@@ -139,6 +143,11 @@
                     <include android:id="@+id/cam1" layout="@layout/camera"/>
                     <Space android:id="@+id/camGap" android:layout_width="match_parent" android:layout_height="10dp"/>
                     <include android:id="@+id/cam2" layout="@layout/camera"/>
+                    <au.internal.home.EnergyLensView android:id="@+id/energyCard"
+                        android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:focusable="true" android:clickable="true"
+                        android:contentDescription="Live power flow"
+                        android:visibility="gone"/>
                 </LinearLayout>
             </FrameLayout>
 

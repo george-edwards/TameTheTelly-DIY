@@ -25,6 +25,8 @@ final class HomeConfig {
             K_ADULT_START = "adult_start", K_ADULT_END = "adult_end",
             K_OVERLAY_CORNER = "overlay_corner", K_OVERLAY_SIZE = "overlay_size",
             K_WORLD_CAMS = "world_cams", K_WORLD_CAMS_URL = "world_cams_url",
+            K_ENERGY = "energy", K_HA_URL = "ha_url", K_HA_TOKEN = "ha_token",
+            K_HA_GRID_POWER = "ha_grid_power", K_HA_GRID_ENERGY = "ha_grid_energy", K_HA_DEVICES = "ha_energy_devices",
             K_UPDATE_URL = "update_url", K_AUTO_UPDATE = "auto_update",
             K_RESTORE_BACKLIGHT = "restore_backlight", K_RESTORE_BLUE_LIGHT = "restore_blue_light";
     static final String CORNER_TR = "top_right", CORNER_TL = "top_left", CORNER_BR = "bottom_right", CORNER_BL = "bottom_left";
@@ -66,6 +68,14 @@ final class HomeConfig {
     /** Public live streams ("World Cams") in empty camera slots ("on"/"off"). */
     boolean worldCamsOn() { return str(K_WORLD_CAMS, R.string.world_cams).equals("on"); }
     String worldCamsUrl() { return str(K_WORLD_CAMS_URL, R.string.world_cams_url).trim(); }
+    /** Live Home Assistant Energy Lens in the HERO pane ("on"/"off"). */
+    boolean energyOn() { return str(K_ENERGY, R.string.energy).equals("on") && haConfigured(); }
+    boolean haConfigured() { return !haUrl().isEmpty(); }
+    String haUrl() { return str(K_HA_URL, R.string.ha_url).trim(); }
+    String haToken() { return str(K_HA_TOKEN, R.string.ha_token).trim(); }
+    String haGridPower() { return str(K_HA_GRID_POWER, R.string.ha_grid_power).trim(); }
+    String haGridEnergy() { return str(K_HA_GRID_ENERGY, R.string.ha_grid_energy).trim(); }
+    String haEnergyDevices() { return str(K_HA_DEVICES, R.string.ha_energy_devices).trim(); }
     String updateUrl() { return str(K_UPDATE_URL, R.string.update_url).trim(); }
     boolean autoUpdate() { return !str(K_AUTO_UPDATE, R.string.auto_update).equals("off"); }
     String overlayCorner() { return oneOf(str(K_OVERLAY_CORNER, R.string.overlay_corner), OVERLAY_CORNERS, CORNER_TR); }
@@ -206,6 +216,12 @@ final class HomeConfig {
         putIfMissing(ed, K_OVERLAY_SIZE, R.string.overlay_size);
         putIfMissing(ed, K_WORLD_CAMS, R.string.world_cams);
         putIfMissing(ed, K_WORLD_CAMS_URL, R.string.world_cams_url);
+        putIfMissing(ed, K_ENERGY, R.string.energy);
+        putIfMissing(ed, K_HA_URL, R.string.ha_url);
+        putIfMissing(ed, K_HA_TOKEN, R.string.ha_token);
+        putIfMissing(ed, K_HA_GRID_POWER, R.string.ha_grid_power);
+        putIfMissing(ed, K_HA_GRID_ENERGY, R.string.ha_grid_energy);
+        putIfMissing(ed, K_HA_DEVICES, R.string.ha_energy_devices);
         putIfMissing(ed, K_UPDATE_URL, R.string.update_url);
         putIfMissing(ed, K_AUTO_UPDATE, R.string.auto_update);
         putIfMissing(ed, K_FAMILY, R.string.family_name);
@@ -249,6 +265,8 @@ final class HomeConfig {
             case K_THEME: if (indexOf(Look.ids(), value) < 0) return "theme: " + String.join(", ", Look.ids()); break;
             case K_CAMERAS: if (!value.equals("on") && !value.equals("off")) return "cameras: on or off"; break;
             case K_WORLD_CAMS: if (!value.equals("on") && !value.equals("off")) return "world_cams: on or off"; break;
+            case K_ENERGY: if (!value.equals("on") && !value.equals("off")) return "energy: on or off"; break;
+            case K_HA_URL: case K_HA_TOKEN: case K_HA_GRID_POWER: case K_HA_GRID_ENERGY: case K_HA_DEVICES: break;
             case K_AUTO_UPDATE: if (!value.equals("on") && !value.equals("off")) return "auto_update: on or off"; break;
             case K_OVERLAY_CORNER: if (indexOf(OVERLAY_CORNERS, value) < 0) return "overlay_corner: " + String.join(", ", OVERLAY_CORNERS); break;
             case K_OVERLAY_SIZE: if (indexOf(OVERLAY_SIZES, value) < 0) return "overlay_size: " + String.join(", ", OVERLAY_SIZES); break;

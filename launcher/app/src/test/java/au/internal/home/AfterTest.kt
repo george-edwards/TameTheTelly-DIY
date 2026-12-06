@@ -227,6 +227,42 @@ class AfterTest {
         }
     }
 
+    @Test fun energyLensTwilight() {
+        val s = Screen(20 * 60 + 42, "Good evening, Edwards", "Sunday 6 December",
+            "21° Clear  ·  ↑26° ↓15°", 0, false, look = Look.TWILIGHT, layout = Look.Layout.HERO)
+        s.root.findViewById<View>(R.id.cam1).visibility = View.GONE
+        s.root.findViewById<View>(R.id.energyBtn).apply {
+            visibility = View.VISIBLE
+            (this as ImageView).imageTintList = android.content.res.ColorStateList.valueOf(0xFFE8A849.toInt())
+        }
+        s.root.findViewById<EnergyLensView>(R.id.energyCard).apply {
+            visibility = View.VISIBLE
+            setAnimated(false)
+            setSnapshot(EnergyClient.Snapshot.sample())
+        }
+        s.focusTile(1, TileFx.FOCUS)
+        s.clock("8:42", "8:42", 1f)
+        paparazzi.snapshot(s.root)
+    }
+
+    @Test fun energyLensPaper() {
+        val s = Screen(15 * 60 + 20, "Good afternoon, Edwards", "Sunday 6 December",
+            "24° Mostly sunny  ·  ↑26° ↓15°", 1, true, look = Look.PAPER, layout = Look.Layout.HERO)
+        s.root.findViewById<View>(R.id.cam1).visibility = View.GONE
+        s.root.findViewById<View>(R.id.energyBtn).apply {
+            visibility = View.VISIBLE
+            (this as ImageView).imageTintList = android.content.res.ColorStateList.valueOf(0xFFB86B14.toInt())
+        }
+        s.root.findViewById<EnergyLensView>(R.id.energyCard).apply {
+            visibility = View.VISIBLE
+            setAnimated(false)
+            setSnapshot(EnergyClient.Snapshot.sample())
+        }
+        s.focusTile(1, TileFx.FOCUS)
+        s.clock("3:20", "3:20", 1f)
+        paparazzi.snapshot(s.root)
+    }
+
     /** Focus moves Netflix -> Plex while the clock rolls over: one frame per 1/30 s. */
     @Test fun focusMotion() {
         val s = Screen(10 * 60 + 59, "Good morning, Smith family", "Monday 2 November",

@@ -78,9 +78,11 @@ public class MainActivity extends Activity {
 
     private boolean wideGrid() { return layoutMode != Look.Layout.DUAL; }
 
-    /** The single visible camera card in HERO mode, or null otherwise. */
+    /** The single visible hero card (camera or Energy Lens) in HERO mode, or null otherwise. */
     private View heroCam() {
-        if (layoutMode != Look.Layout.HERO || camViews == null || camOn == null) return null;
+        if (layoutMode != Look.Layout.HERO) return null;
+        if (energyMode && energyCard != null && energyCard.getVisibility() == View.VISIBLE) return energyCard;
+        if (camViews == null || camOn == null) return null;
         if (camOn[0]) return camViews[0];
         if (camOn[1]) return camViews[1];
         return null;
@@ -107,6 +109,9 @@ public class MainActivity extends Activity {
     private WorldCams.Stream[] worldSlots = new WorldCams.Stream[2];
     private boolean[] camIsWorld;
     private View[] camViews, camLabels;
+    private EnergyLensView energyCard;
+    private EnergyClient energyClient;
+    private boolean energyMode;
     private int[] camLabelTopPad, camLabelStartPad;
     private final Runnable[] labelOffsetReset = new Runnable[2];
     private final boolean[] labelOffsetExpired = new boolean[2];
@@ -242,7 +247,8 @@ public class MainActivity extends Activity {
         }
         webHost = new WebCamHost(this, findViewById(R.id.webBackdrop), camViews, webOnLive);
         boolean hasAnyLocal = !cfg.camUrl(0).isEmpty() || !cfg.camUrl(1).isEmpty();
-        boolean worldMode = cfg.camerasOn() && cfg.worldCamsOn() && !worldCatalog.isEmpty()
+        energyMode = cfg.energyOn();
+        boolean worldMode = !energyMode && cfg.camerasOn() && cfg.worldCamsOn() && !worldCatalog.isEmpty()
                 && (!hasAnyLocal || worldCams.slotUsesWorld(0));
         for (int i = 0; i < 2; i++) {
             View v = camViews[i];
@@ -250,7 +256,7 @@ public class MainActivity extends Activity {
             boolean hasLocal = !cfg.camUrl(i).isEmpty();
             boolean useWorld = worldMode && i == 0;
             camIsWorld[i] = useWorld;
-            camOn[i] = cfg.camerasOn() && (worldMode ? useWorld : hasLocal);
+            camOn[i] = !energyMode && cfg.camerasOn() && (worldMode ? useWorld : hasLocal);
             v.setVisibility(camOn[i] ? View.VISIBLE : View.GONE);
             final int idx = i;
             if (hasLocal && !worldMode) {
@@ -293,8 +299,27 @@ public class MainActivity extends Activity {
                 return false;
             });
         }
+        energyCard = findViewById(R.id.energyCard);
+        if (energyCard != null) {
+            energyCard.setVisibility(energyMode ? View.VISIBLE : View.GONE);
+            energyCard.setOnClickListener(v -> energyCard.cycleMode());
+            energyCard.setOnKeyListener((x, code, ev) -> {
+                if (ev.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (code == KeyEvent.KEYCODE_DPAD_DOWN) { focus(firstAppPos()); return true; }
+                if (code == KeyEvent.KEYCODE_DPAD_UP) {
+                    View eb = findViewById(R.id.energyBtn);
+                    if (eb != null && eb.getVisibility() == View.VISIBLE) eb.requestFocus();
+                    else grownUps.requestFocus();
+                    return true;
+                }
+                return false;
+            });
+            if (energyMode) {
+                energyClient = new EnergyClient(cfg, snap -> energyCard.setSnapshot(snap));
+            }
+        }
         findViewById(R.id.camGap).setVisibility(camOn[0] && camOn[1] ? View.VISIBLE : View.GONE);
-        findViewById(R.id.rightWrap).setVisibility(camOn[0] || camOn[1] ? View.VISIBLE : View.GONE);
+        findViewById(R.id.rightWrap).setVisibility((energyMode || camOn[0] || camOn[1]) ? View.VISIBLE : View.GONE);
         updateWorldPrefetch();
         worldControls = findViewById(R.id.worldControls);
         worldTimer = findViewById(R.id.worldTimer);
@@ -304,20 +329,33 @@ public class MainActivity extends Activity {
             updateWorldTimerUi();
         }
         int activeCams = (camOn[0] ? 1 : 0) + (camOn[1] ? 1 : 0);
-        layoutMode = activeCams == 0 ? Look.Layout.WIDE : (activeCams == 1 ? Look.Layout.HERO : Look.Layout.DUAL);
+        layoutMode = energyMode ? Look.Layout.HERO
+                : (activeCams == 0 ? Look.Layout.WIDE : (activeCams == 1 ? Look.Layout.HERO : Look.Layout.DUAL));
         setLook(cfg.look());
 
-        // Top corner, up from the top row of apps: Cameras toggle, Adult/Kids toggle, Kids' time, Remote buttons, and Settings.
+        // Top corner, up from the top row of apps: Cameras toggle, Live Energy toggle, Adult/Kids toggle, Kids' time, Remote buttons, and Settings.
         View corner = findViewById(R.id.corner);
         cornerLabel = findViewById(R.id.cornerLabel);
         ImageView camBtn = findViewById(R.id.camBtn);
+        ImageView energyBtn = findViewById(R.id.energyBtn);
         modeBtn = findViewById(R.id.modeBtn);
         View timeBtn = findViewById(R.id.timeBtn);
         View remoteBtn = findViewById(R.id.remoteBtn);
         grownUps = findViewById(R.id.grownups);
         updateCamButton(camBtn);
-        bindCorner(camBtn, this::cycleCameraPanel, null, modeBtn);
-        bindCorner(modeBtn, this::toggleMode, camBtn, timeBtn);
+        boolean showEnergyBtn = energyBtn != null && cfg.haConfigured();
+        if (energyBtn != null) {
+            energyBtn.setVisibility(showEnergyBtn ? View.VISIBLE : View.GONE);
+            energyBtn.setContentDescription(energyMode ? "Hide live power" : "Live power");
+            if (energyMode) {
+                energyBtn.setImageTintList(android.content.res.ColorStateList.valueOf(look.light ? 0xFFB86B14 : 0xFFE8A849));
+            }
+        }
+        bindCorner(camBtn, this::cycleCameraPanel, null, showEnergyBtn ? energyBtn : modeBtn);
+        if (showEnergyBtn) {
+            bindCorner(energyBtn, this::toggleEnergyPanel, camBtn, modeBtn);
+        }
+        bindCorner(modeBtn, this::toggleMode, showEnergyBtn ? energyBtn : camBtn, timeBtn);
         bindCorner(timeBtn, () -> ParentGate.ask(this, this::kidsTime), modeBtn, remoteBtn);
         bindCorner(remoteBtn, () -> ParentGate.ask(this, this::remoteButtons), timeBtn, grownUps);
         bindCorner(grownUps, () -> ParentGate.ask(this, this::settings), remoteBtn, null);
@@ -385,6 +423,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         if (active == this) active = null;
+        if (energyClient != null) energyClient.stop();
         dismissDialogs();
         h.removeCallbacksAndMessages(null);
         unregisterReceiver(pkgReceiver);
@@ -406,6 +445,7 @@ public class MainActivity extends Activity {
         stopWorldTimer();
         WorldCams.stopChecker();
         stopCams();   // free the decoders for whatever app is opened
+        if (energyClient != null) energyClient.stop();
         if (movingPkg != null) endMove();
         super.onStop();
     }
@@ -462,6 +502,7 @@ public class MainActivity extends Activity {
             leftDuringPass = false;
             updateModeButton(adult);
             startCams();
+            if (energyClient != null) energyClient.start();
             if (movingPkg == null) {
                 timedApps = new TimedApps(this);
                 String sig = timeSig(now, adult);
@@ -727,8 +768,19 @@ public class MainActivity extends Activity {
         camBtn.setContentDescription(desc);
     }
 
+    /** Toggle Concept B Live Energy Lens in the HERO pane. */
+    private void toggleEnergyPanel() {
+        cfg.set(HomeConfig.K_ENERGY, energyMode ? "off" : "on");
+        recreate();
+    }
+
     /** Cycle right-hand panel: Local RTSP (if any) -> 1x World Cam -> Off (full-width apps) -> repeat. */
     private void cycleCameraPanel() {
+        if (energyMode) {
+            cfg.set(HomeConfig.K_ENERGY, "off");
+            recreate();
+            return;
+        }
         boolean anyOn = camOn[0] || camOn[1];
         boolean allWorld = anyOn && (!camOn[0] || camIsWorld[0]) && (!camOn[1] || camIsWorld[1]);
         boolean hasLocal = !cfg.camUrl(0).isEmpty() || !cfg.camUrl(1).isEmpty();

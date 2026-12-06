@@ -212,12 +212,17 @@ final class Look {
         TextView worldNext = root.findViewById(R.id.worldNext);
         if (worldNext != null) worldNext.setTextColor(text);
         View worldControls = root.findViewById(R.id.worldControls);
-        for (int id : new int[]{R.id.camBtn, R.id.modeBtn, R.id.timeBtn, R.id.remoteBtn, R.id.grownups})
+        for (int id : new int[]{R.id.camBtn, R.id.energyBtn, R.id.modeBtn, R.id.timeBtn, R.id.remoteBtn, R.id.grownups})
             styleCornerIcon(root.findViewById(id), d);
         for (int id : new int[]{R.id.cam1, R.id.cam2}) {
             View cam = root.findViewById(id);
             cam.setForeground(ring(10 + 2, d, ring, idle));
             ((TextView) cam.findViewById(R.id.state)).setTextColor(muted);
+        }
+        EnergyLensView energyCard = root.findViewById(R.id.energyCard);
+        if (energyCard != null) {
+            energyCard.setLook(this);
+            energyCard.setForeground(ring(12, d, ring, 0x00000000));
         }
 
         // Top band vs bottom full-width app dock.
