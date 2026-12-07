@@ -813,6 +813,20 @@
       "labelOffsetAfterY": 0
     },
     {
+      "name": "Australia: Malleefowl Mound Cam, NW Victoria",
+      "category": "Australia & NZ",
+      "type": "youtube_channel",
+      "url": "https://www.youtube.com/@ExploretheMallee/live",
+      "channelId": "UCb1vFFUqjswuLQ93JDAUkrw",
+      "lat": -35.07,
+      "lon": 142.32,
+      "labelOffsetX": 0,
+      "labelOffsetY": 3.25,
+      "labelOffsetSec": 6,
+      "labelOffsetAfterX": 0,
+      "labelOffsetAfterY": 0
+    },
+    {
       "name": "Australia: Sydney Olympic Park Sea-Eagle Cam",
       "category": "Australia & NZ",
       "type": "youtube_channel",
