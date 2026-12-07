@@ -27,7 +27,7 @@ import java.util.Map;
 final class EnergyClient {
     static final long POLL_MS = 4_000L;
     private static final int MAX_HISTORY = 36;
-    private static final int MAX_NAMED_FLOWS = 4;
+    private static final int MAX_NAMED_FLOWS = 7;
 
     static final class Flow {
         final String name;
@@ -81,24 +81,29 @@ final class EnergyClient {
             f.add(new Flow("Cooktop & Oven", 620f, false));
             f.add(new Flow("Air Conditioner", 410f, false));
             f.add(new Flow("Server Rack", 180f, false));
-            f.add(new Flow("Other", 210f, true));
+            f.add(new Flow("Fridge", 115f, false));
+            f.add(new Flow("Loungeroom Fan", 42f, false));
+            f.add(new Flow("Kitchen Light L", 24f, false));
+            f.add(new Flow("Other", 189f, true));
             List<Flow> tf = new ArrayList<>();
             tf.add(new Flow("Hot Water", 6.4f, false));
             tf.add(new Flow("Air Conditioner", 3.1f, false));
             tf.add(new Flow("Server Rack", 2.1f, false));
             tf.add(new Flow("Cooktop & Oven", 1.8f, false));
+            tf.add(new Flow("Fridge", 1.1f, false));
             tf.add(new Flow("Other", 0.8f, true));
             List<Flow> yf = new ArrayList<>();
             yf.add(new Flow("Hot Water", 8.2f, false));
             yf.add(new Flow("Air Conditioner", 4.6f, false));
             yf.add(new Flow("Server Rack", 2.5f, false));
             yf.add(new Flow("Dishwasher", 1.9f, false));
+            yf.add(new Flow("Fridge", 1.4f, false));
             yf.add(new Flow("Other", 2.4f, true));
             float[] hist = new float[]{
                     1950f, 2020f, 1980f, 2150f, 2320f, 2260f, 2410f, 2550f,
-                    2440f, 2390f, 2510f, 2460f, 2380f, 2490f, 2420f, 2820f
+                    2440f, 2390f, 2510f, 2460f, 2380f, 2490f, 2420f, 2980f
             };
-            return new Snapshot(2820f, 14.2f, f, new Period(14.2f, tf), new Period(19.6f, yf), hist, true, null);
+            return new Snapshot(2980f, 15.3f, f, new Period(15.3f, tf), new Period(21.0f, yf), hist, true, null);
         }
     }
 
@@ -201,7 +206,7 @@ final class EnergyClient {
     private static List<Flow> parseFlowArray(JSONArray arr, String valKey) {
         List<Flow> flows = new ArrayList<>();
         if (arr == null) return flows;
-        for (int i = 0; i < arr.length() && flows.size() < 5; i++) {
+        for (int i = 0; i < arr.length() && flows.size() < 8; i++) {
             JSONObject item = arr.optJSONObject(i);
             if (item == null) continue;
             String name = item.optString("name", "");

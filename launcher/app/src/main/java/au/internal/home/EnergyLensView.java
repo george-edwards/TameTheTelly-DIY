@@ -26,8 +26,14 @@ import java.util.Locale;
 public final class EnergyLensView extends View {
     static final int MODE_LIVE = 0, MODE_TODAY = 1, MODE_YESTERDAY = 2;
     private static final int MODE_COUNT = 3;
-    private static final int[] FLOW_DARK = {0xFFE8A849, 0xFFD96B52, 0xFF64C4C8, 0xFF9B8CE8, 0xFF7D8FA8};
-    private static final int[] FLOW_LIGHT = {0xFFB86B14, 0xFFB8432E, 0xFF1F7E84, 0xFF6B59B8, 0xFF5D6B7A};
+    private static final int[] FLOW_DARK = {
+            0xFFE8A849, 0xFFD96B52, 0xFF64C4C8, 0xFF9B8CE8,
+            0xFF6CC07E, 0xFFE07BA8, 0xFF5BA4E6, 0xFF7D8FA8
+    };
+    private static final int[] FLOW_LIGHT = {
+            0xFFB86B14, 0xFFB8432E, 0xFF1F7E84, 0xFF6B59B8,
+            0xFF2E8547, 0xFFB04372, 0xFF2869A8, 0xFF5D6B7A
+    };
 
     private Look look = Look.TWILIGHT;
     private EnergyClient.Snapshot snap;
@@ -217,25 +223,27 @@ public final class EnergyLensView extends View {
         canvas.drawCircle(cx, cy, nodeR * 1.65f, glowPaint);
         glowPaint.setShader(null);
 
-        // Draw up to 5 proportional filled Sankey Bezier bands (top 4 + Other)
+        // Draw up to 8 proportional filled Sankey Bezier bands (top 7 + Other)
         List<EnergyClient.Flow> flows = isKwh ? period.flows : snap.flows;
-        int count = Math.min(5, flows.size());
+        int count = Math.min(8, flows.size());
         float totalVal = 0f;
         for (int i = 0; i < count; i++) totalVal += Math.max(0f, flows.get(i).watts);
         totalVal = Math.max(0.01f, Math.max(totalVal, isKwh ? period.totalKwh : snap.gridW));
 
-        float endX = w * 0.708f;
+        boolean compact = count >= 6;
+        float endX = compact ? w * 0.595f : w * 0.708f;
         float capW = 3.5f * d;
-        float labelX = endX + capW + 9f * d;
-        float topY = count >= 5 ? h * 0.215f : h * 0.250f;
-        float botY = count >= 5 ? h * 0.875f : h * 0.845f;
+        float labelX = endX + capW + 8f * d;
+        float rightEdgeX = w - marginX;
+        float topY = compact ? h * 0.185f : (count >= 5 ? h * 0.215f : h * 0.250f);
+        float botY = compact ? h * 0.905f : (count >= 5 ? h * 0.875f : h * 0.845f);
         float rowPitch = count > 1 ? (botY - topY) / (count - 1) : h * 0.50f;
 
         // Allocate true proportional band heights so big loads look like lush rivers and tiny loads like delicate threads
-        float minBand = 2.0f * d;
-        float leftGap = 1.5f * d;
-        float leftBudget = Math.max(count * minBand, Math.min(nodeR * 1.62f, h * 0.56f) - (count - 1) * leftGap);
-        float maxRightBand = Math.min(h * 0.44f, rowPitch * 0.84f);
+        float minBand = (compact ? 1.8f : 2.0f) * d;
+        float leftGap = (compact ? 1.2f : 1.5f) * d;
+        float leftBudget = Math.max(count * minBand, Math.min(nodeR * 1.66f, h * 0.58f) - (count - 1) * leftGap);
+        float maxRightBand = Math.min(h * 0.44f, rowPitch * 0.82f);
 
         float[] leftH = new float[count];
         float[] rightH = new float[count];
@@ -245,7 +253,7 @@ public final class EnergyLensView extends View {
             float lh = minBand + share * Math.max(0f, leftBudget - count * minBand);
             leftH[i] = lh;
             sumLeft += lh;
-            // Right end scales proportionally up to rowPitch * 0.84 (never collides with neighbours)
+            // Right end scales proportionally up to rowPitch * 0.82 (never collides with neighbours)
             rightH[i] = Math.min(maxRightBand, Math.max(minBand, lh * 1.15f));
         }
 
@@ -256,7 +264,7 @@ public final class EnergyLensView extends View {
 
         for (int i = 0; i < count; i++) {
             EnergyClient.Flow flow = flows.get(i);
-            int col = flow.isOther ? palette[4] : palette[Math.min(i, 3)];
+            int col = flow.isOther ? palette[palette.length - 1] : palette[Math.min(i, palette.length - 2)];
             float tY = count == 1 ? 0.5f : (i / (float) (count - 1));
             float targetY = topY + (botY - topY) * tY;
 
@@ -296,7 +304,7 @@ public final class EnergyLensView extends View {
             canvas.drawPath(edgePath, edgePaint);
 
             // Colored vertical Sankey end-cap bar beside the label (like HA Energy Flow)
-            float capHalf = Math.max(rightH[i] * 0.5f, 9f * d);
+            float capHalf = Math.max(rightH[i] * 0.5f, (compact ? 6.5f : 9f) * d);
             capRect.set(endX, targetY - capHalf, endX + capW, targetY + capHalf);
             capPaint.setColor(withAlpha(col, 235));
             canvas.drawRoundRect(capRect, 1.8f * d, 1.8f * d, capPaint);
@@ -305,7 +313,7 @@ public final class EnergyLensView extends View {
             if (!isKwh && flow.watts >= 1f) {
                 float share = flow.watts / totalVal;
                 int dots = share > 0.35f ? 3 : 2;
-                float dotR = Math.max(1.4f * d, Math.min(3.0f * d, rightH[i] * 0.14f));
+                float dotR = Math.max(1.3f * d, Math.min(2.8f * d, rightH[i] * 0.14f));
                 for (int k = 0; k < dots; k++) {
                     float u = (phase + (k / (float) dots) + i * 0.17f) % 1f;
                     float px = cubic(startX, ctrl1X, ctrl2X, endX, u);
@@ -316,26 +324,43 @@ public final class EnergyLensView extends View {
                 }
             }
 
-            // Right-hand label + value (W or kWh)
-            float labelSize = count >= 5 ? 9.5f : 10.5f;
-            float valSize = count >= 5 ? 13.5f : 15.5f;
-            float labelOff = count >= 5 ? 2.5f : 4f;
-            float valOff = count >= 5 ? 11.5f : 13.5f;
-
-            textPaint.setTypeface(tfRegular);
-            textPaint.setTextAlign(Paint.Align.LEFT);
-            textPaint.setTextSize(labelSize * d);
-            textPaint.setLetterSpacing(0f);
-            textPaint.setColor(look.soft);
-            canvas.drawText(ellipsize(flow.name, 16), labelX, targetY - labelOff * d, textPaint);
-
-            textPaint.setTypeface(tfSemiBold);
-            textPaint.setTextSize(valSize * d);
-            textPaint.setFontFeatureSettings("tnum");
-            textPaint.setColor(col);
+            // Right-hand label + value (compact single-line when >=6 rows, stacked 2-line when <=5 rows)
             String valText = isKwh ? formatKwh(flow.watts) : formatWatts(flow.watts);
-            canvas.drawText(valText, labelX, targetY + valOff * d, textPaint);
-            textPaint.setFontFeatureSettings(null);
+            if (compact) {
+                textPaint.setTypeface(tfRegular);
+                textPaint.setTextAlign(Paint.Align.LEFT);
+                textPaint.setTextSize(10.5f * d);
+                textPaint.setLetterSpacing(0f);
+                textPaint.setColor(look.soft);
+                canvas.drawText(ellipsize(flow.name, 15), labelX, targetY + 3.6f * d, textPaint);
+
+                textPaint.setTypeface(tfSemiBold);
+                textPaint.setTextAlign(Paint.Align.RIGHT);
+                textPaint.setTextSize(11.5f * d);
+                textPaint.setFontFeatureSettings("tnum");
+                textPaint.setColor(col);
+                canvas.drawText(valText, rightEdgeX, targetY + 3.8f * d, textPaint);
+                textPaint.setFontFeatureSettings(null);
+            } else {
+                float labelSize = count >= 5 ? 9.5f : 10.5f;
+                float valSize = count >= 5 ? 13.5f : 15.5f;
+                float labelOff = count >= 5 ? 2.5f : 4f;
+                float valOff = count >= 5 ? 11.5f : 13.5f;
+
+                textPaint.setTypeface(tfRegular);
+                textPaint.setTextAlign(Paint.Align.LEFT);
+                textPaint.setTextSize(labelSize * d);
+                textPaint.setLetterSpacing(0f);
+                textPaint.setColor(look.soft);
+                canvas.drawText(ellipsize(flow.name, 16), labelX, targetY - labelOff * d, textPaint);
+
+                textPaint.setTypeface(tfSemiBold);
+                textPaint.setTextSize(valSize * d);
+                textPaint.setFontFeatureSettings("tnum");
+                textPaint.setColor(col);
+                canvas.drawText(valText, labelX, targetY + valOff * d, textPaint);
+                textPaint.setFontFeatureSettings(null);
+            }
         }
 
         // Left node circle fill + crisp ring
