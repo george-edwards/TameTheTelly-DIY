@@ -237,7 +237,14 @@ public final class EnergyLensView extends View {
         totalVal = Math.max(0.01f, Math.max(totalVal, isKwh ? period.totalKwh : snap.gridW));
 
         boolean compact = count >= 6;
-        float endX = compact ? w * 0.595f : w * 0.708f;
+        boolean hasFlowAud = false;
+        for (int i = 0; i < count; i++) {
+            if (flows.get(i).aud >= 0f) {
+                hasFlowAud = true;
+                break;
+            }
+        }
+        float endX = compact ? (hasFlowAud ? w * 0.505f : w * 0.595f) : (hasFlowAud ? w * 0.640f : w * 0.708f);
         float capW = 3.5f * d;
         float labelX = endX + capW + 8f * d;
         float rightEdgeX = w - marginX;
@@ -330,26 +337,45 @@ public final class EnergyLensView extends View {
                 }
             }
 
-            // Right-hand label + value (compact single-line when >=6 rows, stacked 2-line when <=5 rows)
+            // Right-hand label + value (+ optional per-entry $/hr or $ cost)
             String valText = isKwh ? formatKwh(flow.watts) : formatWatts(flow.watts);
+            String audText = flow.aud >= 0f
+                    ? (isKwh ? formatAud(flow.aud) : formatAudHr(flow.aud))
+                    : null;
             if (compact) {
                 textPaint.setTypeface(tfRegular);
                 textPaint.setTextAlign(Paint.Align.LEFT);
-                textPaint.setTextSize(10.5f * d);
+                textPaint.setTextSize((hasFlowAud ? 10.0f : 10.5f) * d);
                 textPaint.setLetterSpacing(0f);
                 textPaint.setColor(look.soft);
-                canvas.drawText(ellipsize(flow.name, 15), labelX, targetY + 3.6f * d, textPaint);
+                canvas.drawText(ellipsize(flow.name, hasFlowAud ? 16 : 15), labelX, targetY + 3.6f * d, textPaint);
 
-                textPaint.setTypeface(tfSemiBold);
-                textPaint.setTextAlign(Paint.Align.RIGHT);
-                textPaint.setTextSize(11.5f * d);
                 textPaint.setFontFeatureSettings("tnum");
-                textPaint.setColor(col);
-                canvas.drawText(valText, rightEdgeX, targetY + 3.8f * d, textPaint);
+                if (hasFlowAud) {
+                    float audColW = (isKwh ? 39f : 48f) * d;
+                    textPaint.setTypeface(tfSemiBold);
+                    textPaint.setTextAlign(Paint.Align.RIGHT);
+                    textPaint.setTextSize(10.8f * d);
+                    textPaint.setColor(col);
+                    canvas.drawText(valText, rightEdgeX - audColW, targetY + 3.7f * d, textPaint);
+
+                    if (audText != null) {
+                        textPaint.setTypeface(tfMedium);
+                        textPaint.setTextSize(9.8f * d);
+                        textPaint.setColor(look.muted);
+                        canvas.drawText(audText, rightEdgeX, targetY + 3.6f * d, textPaint);
+                    }
+                } else {
+                    textPaint.setTypeface(tfSemiBold);
+                    textPaint.setTextAlign(Paint.Align.RIGHT);
+                    textPaint.setTextSize(11.5f * d);
+                    textPaint.setColor(col);
+                    canvas.drawText(valText, rightEdgeX, targetY + 3.8f * d, textPaint);
+                }
                 textPaint.setFontFeatureSettings(null);
             } else {
                 float labelSize = count >= 5 ? 9.5f : 10.5f;
-                float valSize = count >= 5 ? 13.5f : 15.5f;
+                float valSize = count >= 5 ? 13.0f : 14.5f;
                 float labelOff = count >= 5 ? 2.5f : 4f;
                 float valOff = count >= 5 ? 11.5f : 13.5f;
 
@@ -365,6 +391,13 @@ public final class EnergyLensView extends View {
                 textPaint.setFontFeatureSettings("tnum");
                 textPaint.setColor(col);
                 canvas.drawText(valText, labelX, targetY + valOff * d, textPaint);
+                if (audText != null) {
+                    float vw = textPaint.measureText(valText);
+                    textPaint.setTypeface(tfMedium);
+                    textPaint.setTextSize((valSize - 2.5f) * d);
+                    textPaint.setColor(look.muted);
+                    canvas.drawText(" · " + audText, labelX + vw, targetY + valOff * d, textPaint);
+                }
                 textPaint.setFontFeatureSettings(null);
             }
         }
@@ -487,6 +520,15 @@ public final class EnergyLensView extends View {
     private static String formatKwh(float kwh) {
         if (kwh >= 10f) return String.format(Locale.ROOT, "%.1f kWh", kwh);
         return String.format(Locale.ROOT, "%.2f kWh", kwh);
+    }
+
+    private static String formatAud(float aud) {
+        return String.format(Locale.ROOT, "$%.2f", aud);
+    }
+
+    private static String formatAudHr(float audHr) {
+        if (audHr < 0.005f) return "<1c/hr";
+        return String.format(Locale.ROOT, "$%.2f/hr", audHr);
     }
 
     private static String ellipsize(String s, int max) {

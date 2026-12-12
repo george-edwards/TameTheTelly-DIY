@@ -32,10 +32,15 @@ final class EnergyClient {
     static final class Flow {
         final String name;
         final float watts; // or kWh when inside a Period
+        final float aud;   // AUD/hr on Live view, AUD on Period view; < 0 when unavailable
         final boolean isOther;
         Flow(String name, float watts, boolean isOther) {
+            this(name, watts, -1f, isOther);
+        }
+        Flow(String name, float watts, float aud, boolean isOther) {
             this.name = name;
             this.watts = Math.max(0f, watts);
+            this.aud = aud;
             this.isOther = isOther;
         }
     }
@@ -95,28 +100,28 @@ final class EnergyClient {
 
         static Snapshot sample() {
             List<Flow> f = new ArrayList<>();
-            f.add(new Flow("Hot Water", 1400f, false));
-            f.add(new Flow("Cooktop & Oven", 620f, false));
-            f.add(new Flow("Air Conditioner", 410f, false));
-            f.add(new Flow("Server Rack", 180f, false));
-            f.add(new Flow("Fridge", 115f, false));
-            f.add(new Flow("Loungeroom Fan", 42f, false));
-            f.add(new Flow("Kitchen Light L", 24f, false));
-            f.add(new Flow("Other", 189f, true));
+            f.add(new Flow("Hot Water", 1400f, 0.22f, false));
+            f.add(new Flow("Cooktop & Oven", 620f, 0.15f, false));
+            f.add(new Flow("Air Conditioner", 410f, 0.10f, false));
+            f.add(new Flow("Server Rack", 180f, 0.04f, false));
+            f.add(new Flow("Fridge", 115f, 0.03f, false));
+            f.add(new Flow("Loungeroom Fan", 42f, 0.01f, false));
+            f.add(new Flow("Kitchen Light L", 24f, 0.01f, false));
+            f.add(new Flow("Other", 189f, 0.05f, true));
             List<Flow> tf = new ArrayList<>();
-            tf.add(new Flow("Hot Water", 6.4f, false));
-            tf.add(new Flow("Air Conditioner", 3.1f, false));
-            tf.add(new Flow("Server Rack", 2.1f, false));
-            tf.add(new Flow("Cooktop & Oven", 1.8f, false));
-            tf.add(new Flow("Fridge", 1.1f, false));
-            tf.add(new Flow("Other", 0.8f, true));
+            tf.add(new Flow("Hot Water", 6.4f, 1.01f, false));
+            tf.add(new Flow("Air Conditioner", 3.1f, 0.96f, false));
+            tf.add(new Flow("Server Rack", 2.1f, 0.58f, false));
+            tf.add(new Flow("Cooktop & Oven", 1.8f, 0.69f, false));
+            tf.add(new Flow("Fridge", 1.1f, 0.30f, false));
+            tf.add(new Flow("Other", 0.8f, 0.16f, true));
             List<Flow> yf = new ArrayList<>();
-            yf.add(new Flow("Hot Water", 8.2f, false));
-            yf.add(new Flow("Air Conditioner", 4.6f, false));
-            yf.add(new Flow("Server Rack", 2.5f, false));
-            yf.add(new Flow("Dishwasher", 1.9f, false));
-            yf.add(new Flow("Fridge", 1.4f, false));
-            yf.add(new Flow("Other", 2.4f, true));
+            yf.add(new Flow("Hot Water", 8.2f, 1.29f, false));
+            yf.add(new Flow("Air Conditioner", 4.6f, 1.48f, false));
+            yf.add(new Flow("Server Rack", 2.5f, 0.71f, false));
+            yf.add(new Flow("Dishwasher", 1.9f, 0.62f, false));
+            yf.add(new Flow("Fridge", 1.4f, 0.39f, false));
+            yf.add(new Flow("Other", 2.4f, 0.96f, true));
             float[] hist = new float[]{
                     1950f, 2020f, 1980f, 2150f, 2320f, 2260f, 2410f, 2550f,
                     2440f, 2390f, 2510f, 2460f, 2380f, 2490f, 2420f, 2980f
@@ -213,7 +218,7 @@ final class EnergyClient {
                 ? (float) obj.optDouble("today_kwh", -1.0) : -1f;
         float todayAud = obj.has("today_aud") && !obj.isNull("today_aud")
                 ? (float) obj.optDouble("today_aud", -1.0) : -1f;
-        List<Flow> flows = parseFlowArray(obj.optJSONArray("flows"), "watts");
+        List<Flow> flows = parseFlowArray(obj.optJSONArray("flows"), "watts", "aud_hr");
         Period today = parsePeriod(obj.optJSONObject("today"));
         Period yesterday = parsePeriod(obj.optJSONObject("yesterday"));
         if (todayKwh < 0f && today != null) todayKwh = today.totalKwh;
@@ -227,11 +232,11 @@ final class EnergyClient {
         float tot = Math.max(0f, (float) obj.optDouble("total_kwh", 0.0));
         float aud = obj.has("total_aud") && !obj.isNull("total_aud")
                 ? (float) obj.optDouble("total_aud", -1.0) : -1f;
-        List<Flow> flows = parseFlowArray(obj.optJSONArray("flows"), "kwh");
+        List<Flow> flows = parseFlowArray(obj.optJSONArray("flows"), "kwh", "aud");
         return new Period(tot, aud, flows);
     }
 
-    private static List<Flow> parseFlowArray(JSONArray arr, String valKey) {
+    private static List<Flow> parseFlowArray(JSONArray arr, String valKey, String audKey) {
         List<Flow> flows = new ArrayList<>();
         if (arr == null) return flows;
         for (int i = 0; i < arr.length() && flows.size() < 8; i++) {
@@ -239,8 +244,10 @@ final class EnergyClient {
             if (item == null) continue;
             String name = item.optString("name", "");
             float v = (float) item.optDouble(valKey, item.optDouble("watts", 0.0));
+            float aud = item.has(audKey) && !item.isNull(audKey)
+                    ? (float) item.optDouble(audKey, -1.0) : -1f;
             boolean isOther = item.optBoolean("other", "Other".equalsIgnoreCase(name));
-            if (!name.isEmpty()) flows.add(new Flow(name, v, isOther));
+            if (!name.isEmpty()) flows.add(new Flow(name, v, aud, isOther));
         }
         return flows;
     }
