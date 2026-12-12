@@ -42,16 +42,24 @@ final class EnergyClient {
 
     static final class Period {
         final float totalKwh;
+        final float totalAud; // < 0 when unavailable
         final List<Flow> flows;
         Period(float totalKwh, List<Flow> flows) {
+            this(totalKwh, -1f, flows);
+        }
+        Period(float totalKwh, float totalAud, List<Flow> flows) {
             this.totalKwh = Math.max(0f, totalKwh);
+            this.totalAud = totalAud;
             this.flows = flows;
         }
     }
 
     static final class Snapshot {
         final float gridW;
+        final float burnAudHr; // < 0 when unavailable
+        final String tariffPeriod; // e.g. "Peak" / "Off-Peak", or null
         final float todayKwh; // < 0 when unavailable
+        final float todayAud; // < 0 when unavailable
         final List<Flow> flows;
         final Period today;
         final Period yesterday;
@@ -60,13 +68,23 @@ final class EnergyClient {
         final String status;
 
         Snapshot(float gridW, float todayKwh, List<Flow> flows, float[] historyW, boolean connected, String status) {
-            this(gridW, todayKwh, flows, null, null, historyW, connected, status);
+            this(gridW, -1f, null, todayKwh, -1f, flows, null, null, historyW, connected, status);
         }
 
         Snapshot(float gridW, float todayKwh, List<Flow> flows, Period today, Period yesterday,
                  float[] historyW, boolean connected, String status) {
+            this(gridW, -1f, null, todayKwh, today != null ? today.totalAud : -1f,
+                    flows, today, yesterday, historyW, connected, status);
+        }
+
+        Snapshot(float gridW, float burnAudHr, String tariffPeriod, float todayKwh, float todayAud,
+                 List<Flow> flows, Period today, Period yesterday,
+                 float[] historyW, boolean connected, String status) {
             this.gridW = Math.max(0f, gridW);
+            this.burnAudHr = burnAudHr;
+            this.tariffPeriod = tariffPeriod;
             this.todayKwh = todayKwh;
+            this.todayAud = todayAud;
             this.flows = flows;
             this.today = today;
             this.yesterday = yesterday;
@@ -103,7 +121,8 @@ final class EnergyClient {
                     1950f, 2020f, 1980f, 2150f, 2320f, 2260f, 2410f, 2550f,
                     2440f, 2390f, 2510f, 2460f, 2380f, 2490f, 2420f, 2980f
             };
-            return new Snapshot(2980f, 15.3f, f, new Period(15.3f, tf), new Period(21.0f, yf), hist, true, null);
+            return new Snapshot(2980f, 0.82f, "Off-Peak", 15.3f, 4.65f, f,
+                    new Period(15.3f, 4.65f, tf), new Period(21.0f, 6.40f, yf), hist, true, null);
         }
     }
 
@@ -182,25 +201,34 @@ final class EnergyClient {
         }
     }
 
-    /** Parse a compact read-only proxy payload: {"grid_w": ..., "today_kwh": ..., "flows": [...], "today": {...}, "yesterday": {...}}. */
+    /** Parse a compact read-only proxy payload: {"grid_w": ..., "burn_aud_hr": ..., "today_kwh": ..., "today_aud": ..., "flows": [...], "today": {...}, "yesterday": {...}}. */
     private Snapshot parseCompactJson(String body) throws Exception {
         JSONObject obj = new JSONObject(body);
         float gridW = Math.max(0f, (float) obj.optDouble("grid_w", 0.0));
+        float burnAudHr = obj.has("burn_aud_hr") && !obj.isNull("burn_aud_hr")
+                ? (float) obj.optDouble("burn_aud_hr", -1.0) : -1f;
+        String tariffPeriod = obj.has("tariff_period") && !obj.isNull("tariff_period")
+                ? obj.optString("tariff_period", null) : null;
         float todayKwh = obj.has("today_kwh") && !obj.isNull("today_kwh")
                 ? (float) obj.optDouble("today_kwh", -1.0) : -1f;
+        float todayAud = obj.has("today_aud") && !obj.isNull("today_aud")
+                ? (float) obj.optDouble("today_aud", -1.0) : -1f;
         List<Flow> flows = parseFlowArray(obj.optJSONArray("flows"), "watts");
         Period today = parsePeriod(obj.optJSONObject("today"));
         Period yesterday = parsePeriod(obj.optJSONObject("yesterday"));
         if (todayKwh < 0f && today != null) todayKwh = today.totalKwh;
+        if (todayAud < 0f && today != null) todayAud = today.totalAud;
         pushHistory(gridW);
-        return new Snapshot(gridW, todayKwh, flows, today, yesterday, copyHistory(), true, null);
+        return new Snapshot(gridW, burnAudHr, tariffPeriod, todayKwh, todayAud, flows, today, yesterday, copyHistory(), true, null);
     }
 
     private static Period parsePeriod(JSONObject obj) {
         if (obj == null) return null;
         float tot = Math.max(0f, (float) obj.optDouble("total_kwh", 0.0));
+        float aud = obj.has("total_aud") && !obj.isNull("total_aud")
+                ? (float) obj.optDouble("total_aud", -1.0) : -1f;
         List<Flow> flows = parseFlowArray(obj.optJSONArray("flows"), "kwh");
-        return new Period(tot, flows);
+        return new Period(tot, aud, flows);
     }
 
     private static List<Flow> parseFlowArray(JSONArray arr, String valKey) {

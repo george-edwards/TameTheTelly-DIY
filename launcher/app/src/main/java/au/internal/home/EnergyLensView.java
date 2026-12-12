@@ -166,17 +166,23 @@ public final class EnergyLensView extends View {
             canvas.drawCircle(dotX0 + p * 7.5f * d, dotY, (p == mode ? 2.4f : 1.7f) * d, particlePaint);
         }
 
-        // Top-right header: today kWh (on Live view) or live W (on Today/Yesterday views)
+        // Top-right header: today kWh + $ (on Live view) or live W + $/hr (on Today/Yesterday views)
         textPaint.setTypeface(tfRegular);
         textPaint.setTextAlign(Paint.Align.RIGHT);
         textPaint.setLetterSpacing(0.01f);
         if (snap != null && snap.connected) {
             if (!isKwh && snap.todayKwh >= 0f) {
-                canvas.drawText(String.format(Locale.ROOT, "%.1f kWh today", snap.todayKwh), w - marginX, headerY, textPaint);
+                String todayTag = snap.todayAud >= 0f
+                        ? String.format(Locale.ROOT, "%.1f kWh · $%.2f today", snap.todayKwh, snap.todayAud)
+                        : String.format(Locale.ROOT, "%.1f kWh today", snap.todayKwh);
+                canvas.drawText(todayTag, w - marginX, headerY, textPaint);
             } else if (isKwh) {
-                String liveTag = snap.gridW >= 1000f
+                String liveW = snap.gridW >= 1000f
                         ? String.format(Locale.ROOT, "Now %.2f kW", snap.gridW / 1000f)
                         : String.format(Locale.ROOT, "Now %.0f W", snap.gridW);
+                String liveTag = snap.burnAudHr >= 0f
+                        ? String.format(Locale.ROOT, "%s · $%.2f/hr", liveW, snap.burnAudHr)
+                        : liveW;
                 canvas.drawText(liveTag, w - marginX, headerY, textPaint);
             } else {
                 canvas.drawText("Home Assistant", w - marginX, headerY, textPaint);
@@ -372,13 +378,15 @@ public final class EnergyLensView extends View {
         canvas.drawCircle(cx, cy, nodeR, ringPaint);
 
         // Node micro-label
+        boolean hasBurn = !isKwh && snap.burnAudHr >= 0f;
+        boolean hasPeriodAud = isKwh && period.totalAud >= 0f;
         String nodeLabel = mode == MODE_TODAY ? "TODAY" : (mode == MODE_YESTERDAY ? "YESTERDAY" : "GRID");
         textPaint.setTypeface(tfMedium);
         textPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setTextSize(9.0f * d);
         textPaint.setLetterSpacing(0.11f);
         textPaint.setColor(look.muted);
-        canvas.drawText(nodeLabel, cx, cy - nodeR * 0.34f, textPaint);
+        canvas.drawText(nodeLabel, cx, cy - nodeR * (hasBurn ? 0.45f : 0.36f), textPaint);
 
         // Main figure inside circle
         String mainNum, mainUnit;
@@ -395,7 +403,7 @@ public final class EnergyLensView extends View {
         textPaint.setTypeface(tfSemiBold);
         textPaint.setLetterSpacing(0f);
         textPaint.setFontFeatureSettings("tnum");
-        float numSize = nodeR * (isKwh ? 0.40f : 0.44f);
+        float numSize = nodeR * (isKwh ? 0.40f : (hasBurn ? 0.40f : 0.44f));
         float unitSize = nodeR * 0.22f;
         textPaint.setTextSize(numSize);
         textPaint.setColor(look.text);
@@ -403,13 +411,32 @@ public final class EnergyLensView extends View {
         textPaint.setTextSize(unitSize);
         float unitW = textPaint.measureText(mainUnit);
         float startTextX = cx - (numW + unitW) * 0.5f;
+        float mainY = cy + nodeR * (hasBurn ? -0.02f : (hasPeriodAud ? 0.08f : 0.14f));
 
         textPaint.setTextAlign(Paint.Align.LEFT);
         textPaint.setTextSize(numSize);
-        canvas.drawText(mainNum, startTextX, cy + nodeR * 0.14f, textPaint);
+        canvas.drawText(mainNum, startTextX, mainY, textPaint);
         textPaint.setTextSize(unitSize);
         textPaint.setColor(look.soft);
-        canvas.drawText(mainUnit, startTextX + numW, cy + nodeR * 0.12f, textPaint);
+        canvas.drawText(mainUnit, startTextX + numW, mainY - nodeR * 0.02f, textPaint);
+
+        // Burn rate ($/hr) on Live view or daily $ cost on Today/Yesterday views
+        if (hasBurn) {
+            boolean isPeak = "Peak".equalsIgnoreCase(snap.tariffPeriod);
+            String burnText = String.format(Locale.ROOT, "$%.2f/hr", snap.burnAudHr);
+            textPaint.setTypeface(tfSemiBold);
+            textPaint.setTextAlign(Paint.Align.CENTER);
+            textPaint.setTextSize(nodeR * 0.22f);
+            textPaint.setColor(isPeak ? palette[1] : gridAccent);
+            canvas.drawText(burnText, cx, cy + nodeR * 0.26f, textPaint);
+        } else if (hasPeriodAud) {
+            String costText = String.format(Locale.ROOT, "$%.2f", period.totalAud);
+            textPaint.setTypeface(tfSemiBold);
+            textPaint.setTextAlign(Paint.Align.CENTER);
+            textPaint.setTextSize(nodeR * 0.28f);
+            textPaint.setColor(gridAccent);
+            canvas.drawText(costText, cx, cy + nodeR * 0.46f, textPaint);
+        }
         textPaint.setFontFeatureSettings(null);
 
         // Rolling sparkline inside the lower third of the GRID circle (on Live view)
@@ -421,10 +448,10 @@ public final class EnergyLensView extends View {
                 if (v > max) max = v;
             }
             float span = Math.max(80f, max - min);
-            float sx0 = cx - nodeR * 0.62f;
-            float sx1 = cx + nodeR * 0.62f;
-            float syTop = cy + nodeR * 0.36f;
-            float syBot = cy + nodeR * 0.64f;
+            float sx0 = cx - nodeR * (hasBurn ? 0.54f : 0.62f);
+            float sx1 = cx + nodeR * (hasBurn ? 0.54f : 0.62f);
+            float syTop = cy + nodeR * (hasBurn ? 0.43f : 0.36f);
+            float syBot = cy + nodeR * (hasBurn ? 0.67f : 0.64f);
             sparkPath.reset();
             for (int i = 0; i < hist.length; i++) {
                 float x = sx0 + (sx1 - sx0) * (i / (float) (hist.length - 1));
