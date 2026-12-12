@@ -25,8 +25,8 @@ import java.util.Map;
  * top 3 active circuits/devices + "Other" remainder, and a rolling sparkline buffer.
  */
 final class EnergyClient {
-    static final long POLL_MS = 4_000L;
-    private static final int MAX_HISTORY = 36;
+    static final long POLL_MS = 1_000L;
+    private static final int MAX_HISTORY = 120;
     private static final int MAX_NAMED_FLOWS = 7;
 
     static final class Flow {
