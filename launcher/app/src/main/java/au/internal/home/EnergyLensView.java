@@ -15,8 +15,14 @@ import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.View;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Concept B ("The Energy Lens"): native Canvas live power flow card styled in Home's Look theme.
@@ -26,6 +32,10 @@ import java.util.Locale;
 public final class EnergyLensView extends View {
     static final int MODE_LIVE = 0, MODE_TODAY = 1, MODE_YESTERDAY = 2;
     private static final int MODE_COUNT = 3;
+    static final long SORT_INTERVAL_MS = 5_000L;
+    private static final long REORDER_ANIM_MS = 650L;
+    private static final long RESIZE_ANIM_MS = 350L;
+    private static final String OTHER_KEY = "\u0000other";
     private static final int[] FLOW_DARK = {
             0xFFE8A849, 0xFFD96B52, 0xFF64C4C8, 0xFF9B8CE8,
             0xFF6CC07E, 0xFFE07BA8, 0xFF5BA4E6, 0xFF7D8FA8
@@ -35,10 +45,39 @@ public final class EnergyLensView extends View {
             0xFF2E8547, 0xFFB04372, 0xFF2869A8, 0xFF5D6B7A
     };
 
+    private static final class RowAnim {
+        float fromSlot, toSlot;
+        float fromLeftMid = Float.NaN, toLeftMid = Float.NaN;
+        float fromShare, toShare;
+        float fromAlpha, toAlpha;
+        long startMs;
+        long durationMs;
+
+        float progress(long now) {
+            if (durationMs <= 0L) return 1f;
+            float t = (now - startMs) / (float) durationMs;
+            return easeInOutCubic(t);
+        }
+
+        void snap() {
+            fromSlot = toSlot;
+            fromShare = toShare;
+            fromAlpha = toAlpha;
+            if (!Float.isNaN(toLeftMid)) fromLeftMid = toLeftMid;
+            durationMs = 0L;
+        }
+    }
+
     private Look look = Look.TWILIGHT;
     private EnergyClient.Snapshot snap;
     private boolean animate = true;
     private int mode = MODE_LIVE;
+    private long testNowMs = -1L;
+
+    private final List<EnergyClient.Flow> liveFlows = new ArrayList<>();
+    private final Map<String, RowAnim> rowAnims = new HashMap<>();
+    private final Map<String, Integer> colorSlotByKey = new HashMap<>();
+    private long lastSortMs = -1L;
 
     private final Paint cardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -91,22 +130,239 @@ public final class EnergyLensView extends View {
 
     void setSnapshot(EnergyClient.Snapshot s) {
         this.snap = s;
+        updateLiveFlows(s, nowMs());
         invalidate();
     }
 
     void setAnimated(boolean on) {
         this.animate = on;
+        if (!on) {
+            for (RowAnim a : rowAnims.values()) a.snap();
+        }
         invalidate();
     }
 
     void setMode(int m) {
-        this.mode = ((m % MODE_COUNT) + MODE_COUNT) % MODE_COUNT;
+        int next = ((m % MODE_COUNT) + MODE_COUNT) % MODE_COUNT;
+        if (next != this.mode) {
+            this.mode = next;
+            for (RowAnim a : rowAnims.values()) a.snap();
+        }
         invalidate();
     }
 
     int cycleMode() {
         setMode(mode + 1);
         return mode;
+    }
+
+    void setTestTimeMs(long ms) {
+        this.testNowMs = ms;
+    }
+
+    List<EnergyClient.Flow> displayedLiveFlows() {
+        return Collections.unmodifiableList(liveFlows);
+    }
+
+    float rowSlotForTest(String name) {
+        RowAnim a = rowAnims.get(name);
+        if (a == null) return -1f;
+        float e = a.progress(nowMs());
+        return lerp(a.fromSlot, a.toSlot, e);
+    }
+
+    int colorSlotForTest(String name) {
+        Integer slot = colorSlotByKey.get(name);
+        return slot != null ? slot : -1;
+    }
+
+    private long nowMs() {
+        return testNowMs >= 0L ? testNowMs : SystemClock.uptimeMillis();
+    }
+
+    private static String flowKey(EnergyClient.Flow f) {
+        return f.isOther ? OTHER_KEY : f.name;
+    }
+
+    private void updateLiveFlows(EnergyClient.Snapshot s, long now) {
+        if (s == null || s.flows == null || s.flows.isEmpty()) {
+            liveFlows.clear();
+            rowAnims.clear();
+            colorSlotByKey.clear();
+            lastSortMs = -1L;
+            return;
+        }
+
+        int cap = Math.min(8, s.flows.size());
+        List<EnergyClient.Flow> incomingNonOther = new ArrayList<>(cap);
+        EnergyClient.Flow incomingOther = null;
+        for (int i = 0; i < cap; i++) {
+            EnergyClient.Flow f = s.flows.get(i);
+            if (f.isOther) {
+                if (incomingOther == null) incomingOther = f;
+            } else {
+                incomingNonOther.add(f);
+            }
+        }
+
+        boolean firstLoad = liveFlows.isEmpty() || lastSortMs < 0L;
+        boolean dueForSort = firstLoad || !animate || (now - lastSortMs >= SORT_INTERVAL_MS);
+
+        List<EnergyClient.Flow> nextOrder = new ArrayList<>(cap);
+        if (dueForSort) {
+            Map<String, Integer> prevIdx = new HashMap<>();
+            for (int i = 0; i < liveFlows.size(); i++) {
+                prevIdx.put(flowKey(liveFlows.get(i)), i);
+            }
+            Collections.sort(incomingNonOther, (a, b) -> {
+                int cmp = Float.compare(b.watts, a.watts);
+                if (cmp != 0) return cmp;
+                int ia = prevIdx.containsKey(a.name) ? prevIdx.get(a.name) : Integer.MAX_VALUE;
+                int ib = prevIdx.containsKey(b.name) ? prevIdx.get(b.name) : Integer.MAX_VALUE;
+                return Integer.compare(ia, ib);
+            });
+            nextOrder.addAll(incomingNonOther);
+            if (incomingOther != null) nextOrder.add(incomingOther);
+            lastSortMs = now;
+        } else {
+            Map<String, EnergyClient.Flow> byName = new HashMap<>();
+            for (EnergyClient.Flow f : incomingNonOther) byName.put(f.name, f);
+            Set<String> matched = new HashSet<>();
+
+            List<EnergyClient.Flow> slots = new ArrayList<>();
+            for (EnergyClient.Flow old : liveFlows) {
+                if (old.isOther) continue;
+                EnergyClient.Flow fresh = byName.get(old.name);
+                if (fresh != null) {
+                    slots.add(fresh);
+                    matched.add(old.name);
+                } else {
+                    slots.add(null);
+                }
+            }
+
+            List<EnergyClient.Flow> newcomers = new ArrayList<>();
+            for (EnergyClient.Flow f : incomingNonOther) {
+                if (!matched.contains(f.name)) newcomers.add(f);
+            }
+            Collections.sort(newcomers, (a, b) -> Float.compare(b.watts, a.watts));
+
+            int ni = 0;
+            for (int i = 0; i < slots.size(); i++) {
+                if (slots.get(i) == null && ni < newcomers.size()) {
+                    slots.set(i, newcomers.get(ni++));
+                }
+            }
+            for (EnergyClient.Flow f : slots) {
+                if (f != null) nextOrder.add(f);
+            }
+            while (ni < newcomers.size()) {
+                nextOrder.add(newcomers.get(ni++));
+            }
+            if (incomingOther != null) nextOrder.add(incomingOther);
+        }
+
+        // Maintain stable per-device colors across re-sorts, reusing freed palette slots.
+        int maxNamedColors = FLOW_DARK.length - 1;
+        Set<String> activeKeys = new HashSet<>();
+        for (EnergyClient.Flow f : nextOrder) activeKeys.add(flowKey(f));
+        colorSlotByKey.keySet().retainAll(activeKeys);
+
+        boolean[] usedColor = new boolean[maxNamedColors];
+        for (Map.Entry<String, Integer> e : colorSlotByKey.entrySet()) {
+            int idx = e.getValue();
+            if (idx >= 0 && idx < maxNamedColors) usedColor[idx] = true;
+        }
+        for (int i = 0; i < nextOrder.size(); i++) {
+            EnergyClient.Flow f = nextOrder.get(i);
+            if (f.isOther) continue;
+            String key = flowKey(f);
+            if (!colorSlotByKey.containsKey(key)) {
+                int free = -1;
+                for (int c = 0; c < maxNamedColors; c++) {
+                    if (!usedColor[c]) {
+                        free = c;
+                        break;
+                    }
+                }
+                if (free < 0) free = i % maxNamedColors;
+                usedColor[free] = true;
+                colorSlotByKey.put(key, free);
+            }
+        }
+
+        liveFlows.clear();
+        liveFlows.addAll(nextOrder);
+
+        // Compute target normalized slots & shares and update per-row animations.
+        int count = liveFlows.size();
+        float totalVal = 0f;
+        for (int i = 0; i < count; i++) totalVal += Math.max(0f, liveFlows.get(i).watts);
+        totalVal = Math.max(0.01f, Math.max(totalVal, s.gridW));
+
+        rowAnims.keySet().retainAll(activeKeys);
+        for (int i = 0; i < count; i++) {
+            EnergyClient.Flow f = liveFlows.get(i);
+            String key = flowKey(f);
+            float targetSlot = count == 1 ? 0.5f : (i / (float) (count - 1));
+            float targetShare = Math.max(0f, f.watts) / totalVal;
+            RowAnim a = rowAnims.get(key);
+            if (a == null) {
+                a = new RowAnim();
+                a.fromSlot = targetSlot;
+                a.toSlot = targetSlot;
+                a.fromShare = targetShare;
+                a.toShare = targetShare;
+                if (firstLoad || !animate) {
+                    a.fromAlpha = 1f;
+                    a.toAlpha = 1f;
+                    a.durationMs = 0L;
+                } else {
+                    a.fromAlpha = 0f;
+                    a.toAlpha = 1f;
+                    a.startMs = now;
+                    a.durationMs = REORDER_ANIM_MS;
+                }
+                rowAnims.put(key, a);
+            } else if (!animate) {
+                a.fromSlot = a.toSlot = targetSlot;
+                a.fromShare = a.toShare = targetShare;
+                a.fromAlpha = a.toAlpha = 1f;
+                a.fromLeftMid = a.toLeftMid = Float.NaN;
+                a.durationMs = 0L;
+            } else {
+                float e = a.progress(now);
+                float curSlot = lerp(a.fromSlot, a.toSlot, e);
+                float curShare = lerp(a.fromShare, a.toShare, e);
+                float curAlpha = lerp(a.fromAlpha, a.toAlpha, e);
+                float curLeftMid = (Float.isNaN(a.fromLeftMid) || Float.isNaN(a.toLeftMid))
+                        ? a.fromLeftMid
+                        : lerp(a.fromLeftMid, a.toLeftMid, e);
+
+                boolean slotChanged = Math.abs(targetSlot - a.toSlot) > 0.001f;
+                long remaining = Math.max(0L, (a.startMs + a.durationMs) - now);
+                long dur = slotChanged ? REORDER_ANIM_MS : Math.max(RESIZE_ANIM_MS, remaining);
+
+                a.fromSlot = curSlot;
+                a.toSlot = targetSlot;
+                a.fromShare = curShare;
+                a.toShare = targetShare;
+                a.fromAlpha = curAlpha;
+                a.toAlpha = 1f;
+                a.fromLeftMid = curLeftMid;
+                a.toLeftMid = Float.NaN;
+                a.startMs = now;
+                a.durationMs = dur;
+            }
+        }
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        for (RowAnim a : rowAnims.values()) {
+            a.fromLeftMid = Float.NaN;
+            a.toLeftMid = Float.NaN;
+        }
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
@@ -230,7 +486,7 @@ public final class EnergyLensView extends View {
         glowPaint.setShader(null);
 
         // Draw up to 8 proportional filled Sankey Bezier bands (top 7 + Other)
-        List<EnergyClient.Flow> flows = isKwh ? period.flows : snap.flows;
+        List<EnergyClient.Flow> flows = isKwh ? period.flows : liveFlows;
         int count = Math.min(8, flows.size());
         float totalVal = 0f;
         for (int i = 0; i < count; i++) totalVal += Math.max(0f, flows.get(i).watts);
@@ -258,36 +514,69 @@ public final class EnergyLensView extends View {
         float leftBudget = Math.max(count * minBand, Math.min(nodeR * 1.66f, h * 0.58f) - (count - 1) * leftGap);
         float maxRightBand = Math.min(h * 0.44f, rowPitch * 0.82f);
 
-        float[] leftH = new float[count];
-        float[] rightH = new float[count];
+        float[] targetLeftH = new float[count];
+        float[] targetLeftMid = new float[count];
         float sumLeft = 0f;
         for (int i = 0; i < count; i++) {
             float share = Math.max(0f, flows.get(i).watts) / totalVal;
             float lh = minBand + share * Math.max(0f, leftBudget - count * minBand);
-            leftH[i] = lh;
+            targetLeftH[i] = lh;
             sumLeft += lh;
-            // Right end scales proportionally up to rowPitch * 0.82 (never collides with neighbours)
-            rightH[i] = Math.min(maxRightBand, Math.max(minBand, lh * 1.15f));
+        }
+        float curLeftY = cy - (sumLeft + (count - 1) * leftGap) * 0.5f;
+        for (int i = 0; i < count; i++) {
+            targetLeftMid[i] = curLeftY + targetLeftH[i] * 0.5f;
+            curLeftY += targetLeftH[i] + leftGap;
         }
 
         // Stack all bands cleanly top-to-bottom emerging from behind the GRID circle's right hemisphere
         float startX = cx + nodeR * 0.68f;
-        float curLeftY = cy - (sumLeft + (count - 1) * leftGap) * 0.5f;
-        float phase = (animate && !isKwh) ? ((SystemClock.uptimeMillis() % 4_200L) / 4_200f) : 0.35f;
+        long now = nowMs();
+        float phase = (animate && !isKwh) ? ((now % 4_200L) / 4_200f) : 0.35f;
 
-        for (int i = 0; i < count; i++) {
+        // Draw bottom-to-top so higher-ranked flows glide cleanly on top when overtaking during a re-sort
+        for (int i = count - 1; i >= 0; i--) {
             EnergyClient.Flow flow = flows.get(i);
-            int col = flow.isOther ? palette[palette.length - 1] : palette[Math.min(i, palette.length - 2)];
+            int colorIdx;
+            if (flow.isOther) {
+                colorIdx = palette.length - 1;
+            } else if (!isKwh) {
+                Integer slotObj = colorSlotByKey.get(flowKey(flow));
+                colorIdx = slotObj != null ? Math.min(slotObj, palette.length - 2) : Math.min(i, palette.length - 2);
+            } else {
+                colorIdx = Math.min(i, palette.length - 2);
+            }
+            int col = palette[colorIdx];
+
             float tY = count == 1 ? 0.5f : (i / (float) (count - 1));
+            float share = Math.max(0f, flow.watts) / totalVal;
+            float y0Mid = targetLeftMid[i];
+            float rowAlpha = 1f;
+
+            if (!isKwh) {
+                RowAnim a = rowAnims.get(flowKey(flow));
+                if (a != null) {
+                    if (Float.isNaN(a.toLeftMid)) {
+                        a.toLeftMid = targetLeftMid[i];
+                        if (Float.isNaN(a.fromLeftMid)) a.fromLeftMid = targetLeftMid[i];
+                    }
+                    float e = animate ? a.progress(now) : 1f;
+                    tY = lerp(a.fromSlot, a.toSlot, e);
+                    share = lerp(a.fromShare, a.toShare, e);
+                    y0Mid = lerp(a.fromLeftMid, a.toLeftMid, e);
+                    rowAlpha = lerp(a.fromAlpha, a.toAlpha, e);
+                }
+            }
+
+            float lh = minBand + share * Math.max(0f, leftBudget - count * minBand);
+            float rh = Math.min(maxRightBand, Math.max(minBand, lh * 1.15f));
             float targetY = topY + (botY - topY) * tY;
 
-            float y0Top = curLeftY;
-            float y0Bot = curLeftY + leftH[i];
-            float y0Mid = (y0Top + y0Bot) * 0.5f;
-            curLeftY = y0Bot + leftGap;
+            float y0Top = y0Mid - lh * 0.5f;
+            float y0Bot = y0Mid + lh * 0.5f;
 
-            float y1Top = targetY - rightH[i] * 0.5f;
-            float y1Bot = targetY + rightH[i] * 0.5f;
+            float y1Top = targetY - rh * 0.5f;
+            float y1Bot = targetY + rh * 0.5f;
 
             float ctrl1X = startX + (endX - startX) * 0.46f;
             float ctrl2X = startX + (endX - startX) * 0.56f;
@@ -302,8 +591,8 @@ public final class EnergyLensView extends View {
 
             ribbonPaint.setShader(new LinearGradient(
                     startX, y0Mid, endX, targetY,
-                    withAlpha(col, light ? 95 : 115),
-                    withAlpha(col, light ? 175 : 195),
+                    withAlpha(col, Math.round((light ? 95 : 115) * rowAlpha)),
+                    withAlpha(col, Math.round((light ? 175 : 195) * rowAlpha)),
                     Shader.TileMode.CLAMP));
             canvas.drawPath(ribbonPath, ribbonPaint);
             ribbonPaint.setShader(null);
@@ -313,26 +602,25 @@ public final class EnergyLensView extends View {
             edgePath.moveTo(startX, y0Top);
             edgePath.cubicTo(ctrl1X, y0Top, ctrl2X, y1Top, endX, y1Top);
             edgePaint.setStrokeWidth(1.0f * d);
-            edgePaint.setColor(withAlpha(light ? col : Color.WHITE, light ? 120 : 70));
+            edgePaint.setColor(withAlpha(light ? col : Color.WHITE, Math.round((light ? 120 : 70) * rowAlpha)));
             canvas.drawPath(edgePath, edgePaint);
 
             // Colored vertical Sankey end-cap bar beside the label (like HA Energy Flow)
-            float capHalf = Math.max(rightH[i] * 0.5f, (compact ? 6.5f : 9f) * d);
+            float capHalf = Math.max(rh * 0.5f, (compact ? 6.5f : 9f) * d);
             capRect.set(endX, targetY - capHalf, endX + capW, targetY + capHalf);
-            capPaint.setColor(withAlpha(col, 235));
+            capPaint.setColor(withAlpha(col, Math.round(235 * rowAlpha)));
             canvas.drawRoundRect(capRect, 1.8f * d, 1.8f * d, capPaint);
 
             // Gently drifting luminous particles along the band centerline on Live Power view
             if (!isKwh && flow.watts >= 1f) {
-                float share = flow.watts / totalVal;
                 int dots = share > 0.35f ? 3 : 2;
-                float dotR = Math.max(1.3f * d, Math.min(2.8f * d, rightH[i] * 0.14f));
+                float dotR = Math.max(1.3f * d, Math.min(2.8f * d, rh * 0.14f));
                 for (int k = 0; k < dots; k++) {
-                    float u = (phase + (k / (float) dots) + i * 0.17f) % 1f;
+                    float u = (phase + (k / (float) dots) + colorIdx * 0.17f) % 1f;
                     float px = cubic(startX, ctrl1X, ctrl2X, endX, u);
                     float py = cubic(y0Mid, y0Mid, targetY, targetY, u);
                     float fade = (float) Math.sin(u * Math.PI);
-                    particlePaint.setColor(withAlpha(Color.WHITE, Math.round(215 * fade)));
+                    particlePaint.setColor(withAlpha(Color.WHITE, Math.round(215 * fade * rowAlpha)));
                     canvas.drawCircle(px, py, dotR, particlePaint);
                 }
             }
@@ -342,12 +630,15 @@ public final class EnergyLensView extends View {
             String audText = flow.aud >= 0f
                     ? (isKwh ? formatAud(flow.aud) : formatAudHr(flow.aud))
                     : null;
+            int softCol = scaleAlpha(look.soft, rowAlpha);
+            int mutedCol = scaleAlpha(look.muted, rowAlpha);
+            int valCol = scaleAlpha(col, rowAlpha);
             if (compact) {
                 textPaint.setTypeface(tfRegular);
                 textPaint.setTextAlign(Paint.Align.LEFT);
                 textPaint.setTextSize((hasFlowAud ? 10.0f : 10.5f) * d);
                 textPaint.setLetterSpacing(0f);
-                textPaint.setColor(look.soft);
+                textPaint.setColor(softCol);
                 canvas.drawText(ellipsize(flow.name, hasFlowAud ? 16 : 15), labelX, targetY + 3.6f * d, textPaint);
 
                 textPaint.setFontFeatureSettings("tnum");
@@ -356,20 +647,20 @@ public final class EnergyLensView extends View {
                     textPaint.setTypeface(tfSemiBold);
                     textPaint.setTextAlign(Paint.Align.RIGHT);
                     textPaint.setTextSize(10.8f * d);
-                    textPaint.setColor(col);
+                    textPaint.setColor(valCol);
                     canvas.drawText(valText, rightEdgeX - audColW, targetY + 3.7f * d, textPaint);
 
                     if (audText != null) {
                         textPaint.setTypeface(tfMedium);
                         textPaint.setTextSize(9.8f * d);
-                        textPaint.setColor(look.muted);
+                        textPaint.setColor(mutedCol);
                         canvas.drawText(audText, rightEdgeX, targetY + 3.6f * d, textPaint);
                     }
                 } else {
                     textPaint.setTypeface(tfSemiBold);
                     textPaint.setTextAlign(Paint.Align.RIGHT);
                     textPaint.setTextSize(11.5f * d);
-                    textPaint.setColor(col);
+                    textPaint.setColor(valCol);
                     canvas.drawText(valText, rightEdgeX, targetY + 3.8f * d, textPaint);
                 }
                 textPaint.setFontFeatureSettings(null);
@@ -383,19 +674,19 @@ public final class EnergyLensView extends View {
                 textPaint.setTextAlign(Paint.Align.LEFT);
                 textPaint.setTextSize(labelSize * d);
                 textPaint.setLetterSpacing(0f);
-                textPaint.setColor(look.soft);
+                textPaint.setColor(softCol);
                 canvas.drawText(ellipsize(flow.name, 16), labelX, targetY - labelOff * d, textPaint);
 
                 textPaint.setTypeface(tfSemiBold);
                 textPaint.setTextSize(valSize * d);
                 textPaint.setFontFeatureSettings("tnum");
-                textPaint.setColor(col);
+                textPaint.setColor(valCol);
                 canvas.drawText(valText, labelX, targetY + valOff * d, textPaint);
                 if (audText != null) {
                     float vw = textPaint.measureText(valText);
                     textPaint.setTypeface(tfMedium);
                     textPaint.setTextSize((valSize - 2.5f) * d);
-                    textPaint.setColor(look.muted);
+                    textPaint.setColor(mutedCol);
                     canvas.drawText(" · " + audText, labelX + vw, targetY + valOff * d, textPaint);
                 }
                 textPaint.setFontFeatureSettings(null);
@@ -501,6 +792,24 @@ public final class EnergyLensView extends View {
         if (animate && !isKwh && isAttachedToWindow() && getVisibility() == VISIBLE) {
             postInvalidateOnAnimation();
         }
+    }
+
+    private static float lerp(float a, float b, float t) {
+        return a + (b - a) * t;
+    }
+
+    private static float easeInOutCubic(float t) {
+        if (t <= 0f) return 0f;
+        if (t >= 1f) return 1f;
+        if (t < 0.5f) return 4f * t * t * t;
+        float u = -2f * t + 2f;
+        return 1f - (u * u * u) * 0.5f;
+    }
+
+    private static int scaleAlpha(int color, float factor) {
+        if (factor >= 0.999f) return color;
+        int a = Math.round(((color >>> 24) & 0xFF) * Math.max(0f, Math.min(1f, factor)));
+        return (color & 0x00FFFFFF) | (a << 24);
     }
 
     private static float cubic(float p0, float p1, float p2, float p3, float t) {

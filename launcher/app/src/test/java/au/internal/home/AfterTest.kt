@@ -263,6 +263,59 @@ class AfterTest {
         paparazzi.snapshot(s.root)
     }
 
+    @Test fun energyLensSortCadenceAndMotion() {
+        val v = EnergyLensView(paparazzi.context)
+        v.setAnimated(true)
+
+        fun snapOf(vararg pairs: Pair<String, Float>, otherW: Float = 100f): EnergyClient.Snapshot {
+            val flows = ArrayList<EnergyClient.Flow>()
+            var sum = otherW
+            for ((name, w) in pairs) {
+                flows.add(EnergyClient.Flow(name, w, false))
+                sum += w
+            }
+            flows.add(EnergyClient.Flow("Other", otherW, true))
+            return EnergyClient.Snapshot(sum, -1f, flows, floatArrayOf(sum), true, null)
+        }
+
+        // t = 0s: initial sort -> A (1000W), B (500W), C (200W), Other (100W)
+        v.setTestTimeMs(0L)
+        v.setSnapshot(snapOf("B" to 500f, "A" to 1000f, "C" to 200f))
+        org.junit.Assert.assertEquals(listOf("A", "B", "C", "Other"), v.displayedLiveFlows().map { it.name })
+        val colorA = v.colorSlotForTest("A")
+        val colorB = v.colorSlotForTest("B")
+
+        // t = 2s (within 5s hold): B overtakes A in watts, values update live, order stays locked
+        v.setTestTimeMs(2_000L)
+        v.setSnapshot(snapOf("B" to 1500f, "A" to 400f, "C" to 200f))
+        org.junit.Assert.assertEquals(listOf("A", "B", "C", "Other"), v.displayedLiveFlows().map { it.name })
+        org.junit.Assert.assertEquals(400f, v.displayedLiveFlows()[0].watts, 0.01f)
+        org.junit.Assert.assertEquals(1500f, v.displayedLiveFlows()[1].watts, 0.01f)
+
+        // t = 4.9s: still locked
+        v.setTestTimeMs(4_900L)
+        v.setSnapshot(snapOf("B" to 1600f, "A" to 350f, "C" to 200f))
+        org.junit.Assert.assertEquals(listOf("A", "B", "C", "Other"), v.displayedLiveFlows().map { it.name })
+
+        // t = 5.0s: 5s elapsed -> re-sorts to B, A, C, Other; colors stay bound to device
+        v.setTestTimeMs(5_000L)
+        v.setSnapshot(snapOf("B" to 1600f, "A" to 350f, "C" to 200f))
+        org.junit.Assert.assertEquals(listOf("B", "A", "C", "Other"), v.displayedLiveFlows().map { it.name })
+        org.junit.Assert.assertEquals(colorA, v.colorSlotForTest("A"))
+        org.junit.Assert.assertEquals(colorB, v.colorSlotForTest("B"))
+
+        // Mid-transition (halfway through 650ms): A and B are both halfway between slots 0 and 1/3
+        v.setTestTimeMs(5_325L)
+        val midSlot = (0f + (1f / 3f)) * 0.5f
+        org.junit.Assert.assertEquals(midSlot, v.rowSlotForTest("A"), 0.01f)
+        org.junit.Assert.assertEquals(midSlot, v.rowSlotForTest("B"), 0.01f)
+
+        // End of transition (t = 5.7s): settled at new slots
+        v.setTestTimeMs(5_700L)
+        org.junit.Assert.assertEquals(1f / 3f, v.rowSlotForTest("A"), 0.001f)
+        org.junit.Assert.assertEquals(0f, v.rowSlotForTest("B"), 0.001f)
+    }
+
     /** Focus moves Netflix -> Plex while the clock rolls over: one frame per 1/30 s. */
     @Test fun focusMotion() {
         val s = Screen(10 * 60 + 59, "Good morning, Smith family", "Monday 2 November",
