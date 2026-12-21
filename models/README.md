@@ -21,6 +21,7 @@ and ADB quirks.
 |---|---|---|---|---|---|
 | TCL Smart TV Pro (`TCL-G05_4K_GB`) | [TCL-G05_4K_GB.md](TCL-G05_4K_GB.md) | [11](android-11.md) | 1080p @ 320 dpi | Yes | Full rollback verified; `com.tcl.tvmanager` picture API; `APP_AUTO_START` + AV1 decoder limit |
 | TCL Smart TV Pro (`TCL-G08_4K_GB`) | [TCL-G08_4K_GB.md](TCL-G08_4K_GB.md) | [14](android-14.md) | 1080p @ 320 dpi | Works (undeclared) | `dreamx` Google Photos screensaver works with `launcherx` off; `RootTask` framing + `appops` boot self-heal verified |
+| Kogan AI PONT (`Kogan-DVB92KG`) | [Kogan-DVB92KG.md](Kogan-DVB92KG.md) | [11](android-11.md) | 720p @ 213 dpi | No (low-RAM) | 1 GB, 32-bit; timed apps full screen with `kids_scene end`; boots into live TV |
 
 ## How to use this folder
 
