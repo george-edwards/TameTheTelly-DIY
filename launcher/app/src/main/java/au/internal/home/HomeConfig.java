@@ -17,7 +17,7 @@ final class HomeConfig {
     static final String[] SCENE_NAMES = {"Sunset hills", "Fairy garden", "Steam train"};
 
     // Keys, also accepted by `adb ... SET --es key <key> --es value <value>`.
-    static final String K_SCENE = "scene", K_CODE = "parent_code",
+    static final String K_SCENE = "scene", K_KIDS_SCENE = "kids_scene", K_CODE = "parent_code",
             K_MINUTES = "yt_minutes", K_FAMILY = "family_name",
             K_PLACE = "weather_place", K_POSTCODE = "weather_postcode", K_LAT = "weather_lat", K_LON = "weather_lon", K_TZ = "weather_tz",
             K_BINS_DAY = "bins_day", K_BINS_ANCHOR = "bins_recycling_on", K_BINS_EVERY = "bins_every_week",
@@ -77,6 +77,17 @@ final class HomeConfig {
     String haGridEnergy() { return str(K_HA_GRID_ENERGY, R.string.ha_grid_energy).trim(); }
     String haEnergyDevices() { return str(K_HA_DEVICES, R.string.ha_energy_devices).trim(); }
     String updateUrl() { return str(K_UPDATE_URL, R.string.update_url).trim(); }
+    /** When the scene shows (config.xml kids_scene). */
+    static final String KIDS_SCENE_WHOLE = "whole", KIDS_SCENE_END = "end", KIDS_SCENE_AUTO = "auto";
+    boolean sceneWhileWatching() {
+        String v = str(K_KIDS_SCENE, R.string.kids_scene);
+        if (KIDS_SCENE_WHOLE.equals(v)) return true;
+        if (KIDS_SCENE_END.equals(v)) return false;
+        android.app.ActivityManager am = app.getSystemService(android.app.ActivityManager.class);
+        return am == null || !am.isLowRamDevice();
+    }
+    /** Timed apps go in a window inside the scene (Framer), or stay full screen. */
+    boolean frameApps() { return r.getBoolean(R.bool.frame_via_adb) && sceneWhileWatching(); }
     boolean autoUpdate() { return !str(K_AUTO_UPDATE, R.string.auto_update).equals("off"); }
     String overlayCorner() { return oneOf(str(K_OVERLAY_CORNER, R.string.overlay_corner), OVERLAY_CORNERS, CORNER_TR); }
     String overlaySize() { return oneOf(str(K_OVERLAY_SIZE, R.string.overlay_size), OVERLAY_SIZES, OVERLAY_MEDIUM); }
@@ -238,6 +249,7 @@ final class HomeConfig {
         putIfMissing(ed, K_ADULT_END, R.string.adult_end);
         putIfMissing(ed, K_CODE, R.string.parent_code);
         putIfMissing(ed, K_SCENE, R.string.scene);
+        putIfMissing(ed, K_KIDS_SCENE, R.string.kids_scene);
         putIfMissing(ed, K_TIMED, R.string.timed_apps);
         putIntIfMissing(ed, K_RESTORE_BACKLIGHT, R.integer.restore_backlight);
         putIntIfMissing(ed, K_RESTORE_BLUE_LIGHT, R.integer.restore_blue_light);
@@ -275,6 +287,10 @@ final class HomeConfig {
                 if (indexOf(allowed, value) < 0) return "scene: " + String.join(", ", allowed);
                 break;
             }
+            case K_KIDS_SCENE:
+                if (!value.equals(KIDS_SCENE_WHOLE) && !value.equals(KIDS_SCENE_END) && !value.equals(KIDS_SCENE_AUTO))
+                    return "kids_scene: whole, end or auto";
+                break;
             case K_CODE: if (!validCode(value)) return "parent_code: 2 to 8 of U D L R"; break;
             case K_MINUTES: case K_BINS_DAY:
                 try {

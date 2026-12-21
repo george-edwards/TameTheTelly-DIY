@@ -326,6 +326,11 @@ final class SettingsMenu {
         rows.add(new MenuRow("Extra time today", null, this::topUp));
         rows.add(new MenuRow("Restricted apps", timedCountSummary(), this::timedApps));
         rows.add(new MenuRow("Restricted scene", cfg.sceneDisplayName(cfg.scene()), this::scene));
+        rows.add(new MenuRow("Scene shows", cfg.sceneWhileWatching() ? "The whole time" : "Only at bedtime", () -> {
+            boolean whole = !cfg.sceneWhileWatching();
+            cfg.set(HomeConfig.K_KIDS_SCENE, whole ? HomeConfig.KIDS_SCENE_WHOLE : HomeConfig.KIDS_SCENE_END);
+            changed("Scene shows: " + (whole ? "the whole time" : "only at bedtime"));
+        }));
         if (onDemo != null) rows.add(new MenuRow("Preview", null, onDemo));
         rows.add(new MenuRow("Adult mode schedule", scheduleSummary(), this::adultSchedule));
         String title = (adult ? "Parental controls (adult) · " : "Parental controls · ") + st.describeShort(now);

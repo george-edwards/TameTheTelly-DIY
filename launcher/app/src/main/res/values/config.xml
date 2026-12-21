@@ -69,6 +69,11 @@
     <!-- (TV menu) The bedtime scene around the timed apps, on the scene tile and on the Goodnight screen:
          sun = Sunset hills, fairy = Fairy garden (girls), train = Steam train (boys). -->
     <string name="scene" translatable="false">sun</string>
+    <!-- (TV menu: Parental controls > Scene shows) When the scene shows: "whole" = the whole time, with the timed
+         app in a window inside it; "end" = only at bedtime (the app stays full screen and the scene closes over it
+         when the time's up, then Goodnight); "auto" = "end" on a low-RAM TV (ActivityManager.isLowRamDevice: these
+         can't do windows and struggle to draw a scene over video), "whole" elsewhere. -->
+    <string name="kids_scene" translatable="false">auto</string>
     <!-- (TV menu: Timed apps) The apps that count against the allowance and get the scene: package names
          separated by commas, or "all" for every app on Home except Home itself, the grown-ups-only apps and
          untimed_packages below. -->

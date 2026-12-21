@@ -63,9 +63,11 @@ public final class ScreenTimeService extends Service {
     private SharedPreferences vol, settings;
     private RemoteKeys remoteKeys;
     private TimedApps timed;
-    private volatile boolean timedDirty, hasRemoteKeys;
+    private volatile boolean timedDirty, kidsSceneDirty, hasRemoteKeys;
+    private boolean sceneWhileWatching = true;   // HomeConfig.sceneWhileWatching(); false: the scene only closes at bedtime
     private final SharedPreferences.OnSharedPreferenceChangeListener settingsListener = (p, k) -> {
         if (HomeConfig.K_TIMED.equals(k) || k == null) timedDirty = true;
+        if (HomeConfig.K_KIDS_SCENE.equals(k) || k == null) kidsSceneDirty = true;
         if (HomeConfig.K_OVERLAY_CORNER.equals(k) || HomeConfig.K_OVERLAY_SIZE.equals(k) || k == null) {
             h.post(() -> { if (this.camOverlay != null) this.camOverlay.reconfigure(); });
         }
@@ -180,10 +182,11 @@ public final class ScreenTimeService extends Service {
         timed = new TimedApps(this);
         externalYt = new ExternalYouTube(getPackageName());
         framer = new Framer(this);
-        frameViaAdb = getResources().getBoolean(R.bool.frame_via_adb);
+        readKidsScene();
         // Left lowered (Home stopped while a timed app was up)? Then the first tick puts it back.
         densitySmall = getResources().getConfiguration().densityDpi != android.util.DisplayMetrics.DENSITY_DEVICE_STABLE;
-        if (frameViaAdb) worker.execute(() -> framer.authorise(120_000));   // first time only: the TV asks to allow Home's adb key
+        // First time only: the TV asks to allow Home's adb key (framing, appops self-heal, Put the TV back).
+        if (getResources().getBoolean(R.bool.frame_via_adb)) worker.execute(() -> framer.authorise(120_000));
         lastUpdateCheck = SystemClock.elapsedRealtime() - UPDATE_CHECK_MS + UPDATE_FIRST_CHECK_MS;
 
         goForeground();
@@ -261,6 +264,7 @@ public final class ScreenTimeService extends Service {
         lastTick = el;
         // Pick up Config changes and newly installed apps only when they actually change.
         if (timedDirty) { timedDirty = false; timed = new TimedApps(this); }
+        if (kidsSceneDirty) { kidsSceneDirty = false; readKidsScene(); }
         updateResumed(now);
 
         boolean on = power.isInteractive();
@@ -283,7 +287,7 @@ public final class ScreenTimeService extends Service {
         // timed app is up, back off DENSITY_HOLD_MS after none is.
         if (windowed) smallUntil = el + DENSITY_HOLD_MS;
         boolean wantSmall = el < smallUntil;
-        if (frameViaAdb && wantSmall != densitySmall) {
+        if ((frameViaAdb || densitySmall) && wantSmall != densitySmall) {   // densitySmall: put it back if framing was just switched off
             densitySmall = wantSmall;
             worker.execute(() -> framer.windowDensity(wantSmall));
         }
@@ -380,11 +384,17 @@ public final class ScreenTimeService extends Service {
         // Night closes slowly if she was watching as it ran out; quickly if a timed app was just opened while asleep.
         if (kid && p >= 1f && !goingToSleep && el - lastGoodnight > 5_000) goodnight(overlay != null ? CLOSE_MS : 1_200);
 
-        if ((kid || preview) && !goingToSleep) showOverlay(); else if (!goingToSleep) hideOverlay(true);
+        if (((kid && sceneWhileWatching) || preview) && !goingToSleep) showOverlay(); else if (!goingToSleep) hideOverlay(true);
         syncCamOverlay();
         setSceneProgress(now, p);
         if (kid && !goingToSleep) { fadeVolume(p); warm(p >= ScreenTime.GOLDEN); }
         else if (!goingToSleep) { restoreVolume(); warm(false); }
+    }
+
+    private void readKidsScene() {
+        HomeConfig c = new HomeConfig(this);
+        sceneWhileWatching = c.sceneWhileWatching();
+        frameViaAdb = c.frameApps();
     }
 
     private boolean hasAppOps() {

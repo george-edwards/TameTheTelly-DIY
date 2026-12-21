@@ -57,7 +57,7 @@ public final class WatchActivity extends Activity {
         if (i == null) return true;
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         // Ask for a window; Framer then sizes it to the scene's hole over Home's own adb connection.
-        if (!a.getResources().getBoolean(R.bool.frame_via_adb)) { a.startActivity(i); return true; }
+        if (!new HomeConfig(a).frameApps()) { a.startActivity(i); return true; }
         if (!LocalAdb.isAdbEnabled(a)) {
             LocalAdb.showAdbRequiredDialog(a,
                     "Windowed Kids' time needs USB debugging turned on so this app fits inside the bedtime scene.",
@@ -78,7 +78,7 @@ public final class WatchActivity extends Activity {
         Intent i = AppStore.launchIntent(a.getPackageManager(), pkg);
         if (i == null) return;
         Intent plain = i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        if (!a.getResources().getBoolean(R.bool.frame_via_adb)) { a.startActivity(plain); return; }
+        if (!new HomeConfig(a).frameApps()) { a.startActivity(plain); return; }
         android.content.Context app = a.getApplicationContext();
         new Thread(() -> {
             if (!new Framer(app).fullScreen(pkg)) app.startActivity(plain);
