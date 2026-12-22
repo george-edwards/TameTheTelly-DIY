@@ -26,8 +26,6 @@ import android.util.Log;
 import android.view.KeyEvent;
 import android.view.WindowManager;
 
-import java.util.HashMap;
-import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -51,6 +49,12 @@ public final class ScreenTimeService extends Service {
     private static final long UPDATE_CHECK_MS = 6 * 60 * 60_000L, UPDATE_FIRST_CHECK_MS = 2 * 60_000L;
     /** How long the window's density stays after the last timed app goes, so a quick switch doesn't flip it. */
     private static final long DENSITY_HOLD_MS = 3_000;
+    /** Look back this far each time: an event is only readable some time after the time stamped on it (longer when
+     *  the TV is busy), and one that lands behind lastQuery would never be seen. Seen on the TCL: YouTube's stop, as
+     *  Goodnight came up over it. */
+    private static final long EVENT_OVERLAP_MS = 10_000;
+    /** Home or Goodnight has covered the screen this long: no app resumed before it can still be showing. */
+    private static final long COVERED_MS = 3_000;
     private static final float VOLUME_FLOOR = 0.4f;   // fraction of her volume left at the very end
 
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -94,8 +98,9 @@ public final class ScreenTimeService extends Service {
     private volatile long keyCheckWait = 10_000, opsCheckWait = 10_000;
     private boolean frameViaAdb;
 
-    private final Map<String, String> resumed = new HashMap<>();   // "pkg/class" -> pkg, counted apps
-    private final Map<String, String> lockedUp = new HashMap<>();  // same, grown-ups-only apps
+    private final ResumedApps resumed = new ResumedApps();    // counted apps
+    private final ResumedApps lockedUp = new ResumedApps();   // grown-ups-only apps
+    private java.util.Set<String> seenEvents = new java.util.HashSet<>();   // already handled, in the overlap below
     private ExternalYouTube externalYt;
     private long lastQuery, lastTick, lastAudio;
     private boolean watching, blueOn, goingToSleep, preview;
@@ -107,12 +112,25 @@ public final class ScreenTimeService extends Service {
     private float runFrom, runTo;
     private long runStart = -1, runMs;
 
-    private static volatile boolean homeOnTop;
+    private static volatile boolean homeOnTop, goodnightOnTop;
+    private static volatile long coveredAt, coveredEl;   // when Home or Goodnight came to the top (wall clock, elapsed)
     private static volatile int pinnedCam = -1;
     private static volatile String activeOverlayCorner = HomeConfig.CORNER_TR;
     private static volatile ScreenTimeService running;
 
+    private static void noteCovered() {
+        coveredAt = System.currentTimeMillis();
+        coveredEl = SystemClock.elapsedRealtime();
+    }
+
+    /** Goodnight fills the screen, so nothing timed is being watched while it's up. */
+    static void setGoodnightOnTop(boolean top) {
+        if (top && !goodnightOnTop) noteCovered();
+        goodnightOnTop = top;
+    }
+
     static void setHomeOnTop(boolean top) {
+        if (top && !homeOnTop) noteCovered();
         homeOnTop = top;
         ScreenTimeService s = running;
         if (s != null) {
@@ -192,7 +210,9 @@ public final class ScreenTimeService extends Service {
         goForeground();
 
         restoreVolume();   // in case we died mid-fade
-        lastQuery = System.currentTimeMillis() - 30 * 60_000L;
+        // Catch up on what's on screen, but not from before the TV started: those apps are gone, often without a stop.
+        long wall = System.currentTimeMillis();
+        lastQuery = Math.max(wall - 30 * 60_000L, wall - SystemClock.elapsedRealtime());
         lastTick = SystemClock.elapsedRealtime();
         h.post(tick);
     }
@@ -266,9 +286,14 @@ public final class ScreenTimeService extends Service {
         if (timedDirty) { timedDirty = false; timed = new TimedApps(this); }
         if (kidsSceneDirty) { kidsSceneDirty = false; readKidsScene(); }
         updateResumed(now);
+        // A stop we never heard about would otherwise put the scene over every app opened from now on.
+        if ((homeOnTop || goodnightOnTop) && el - coveredEl > COVERED_MS) {
+            if (resumed.dropBefore(coveredAt)) Log.i(TAG, "dropped a timed app that never reported stopping");
+            lockedUp.dropBefore(coveredAt);
+        }
 
         boolean on = power.isInteractive();
-        boolean appUp = on && !homeOnTop && !resumed.isEmpty();
+        boolean appUp = on && !homeOnTop && !goodnightOnTop && !resumed.isEmpty();
         boolean grown = !st.demo() && st.grownUp(now);
         if (appUp && !watching) lastAudio = el;   // count the first stretch while it starts up
         watching = appUp;
@@ -371,7 +396,7 @@ public final class ScreenTimeService extends Service {
         boolean due = el - lastFrame > 4_000 || el < frameFastUntil && !framed;
         if (windowed && due && !framing.get() && !resumed.isEmpty()) {
             lastFrame = el;
-            final java.util.Set<String> pkgs = new java.util.HashSet<>(resumed.values());
+            final java.util.Set<String> pkgs = resumed.pkgs();
             framing.set(true);
             worker.execute(() -> {
                 try { framed = framer.frame(pkgs); }
@@ -422,45 +447,55 @@ public final class ScreenTimeService extends Service {
     /** Keep `resumed` = the tracked apps' activities currently resumed, from the usage event stream. */
     private void updateResumed(long now) {
         UsageEvents ev;
-        try { ev = usm.queryEvents(lastQuery, now + 1); }
+        try { ev = usm.queryEvents(lastQuery - EVENT_OVERLAP_MS, now + 1); }
         catch (RuntimeException e) { return; }
         lastQuery = now;
         if (ev == null) return;
         long el = SystemClock.elapsedRealtime();
+        java.util.Set<String> seen = new java.util.HashSet<>();
         UsageEvents.Event e = new UsageEvents.Event();
         while (ev.getNextEvent(e)) {
             String pkg = e.getPackageName();
             String cls = e.getClassName();
+            long at = e.getTimeStamp();
+            String id = at + "|" + e.getEventType() + "|" + pkg + "/" + cls;
+            seen.add(id);
+            if (seenEvents.contains(id)) continue;
             boolean isTimed = timed.timed(pkg);
             boolean isGrownUp = timed.grownUp(pkg);
             boolean isYoutube = timed.youtube(pkg);
-            String key = pkg + "/" + cls;
             switch (e.getEventType()) {
+                case UsageEvents.Event.DEVICE_SHUTDOWN:
+                case UsageEvents.Event.DEVICE_STARTUP:
+                    resumed.clear();
+                    lockedUp.clear();
+                    break;
                 case UsageEvents.Event.ACTIVITY_RESUMED: {
                     boolean wasBypassed = pkg != null && pkg.equals(externalYt.activeBypassPkg());
                     boolean bypassed = externalYt.onResumed(pkg, cls, isTimed, isYoutube, isGrownUp, el);
                     if (bypassed) {
-                        resumed.values().removeIf(pkg::equals);
+                        resumed.removePkg(pkg);
                         if (!wasBypassed && frameViaAdb) {
                             final String ytPkg = pkg;
                             worker.execute(() -> framer.expandIfWindowed(ytPkg));
                         }
                         break;
                     }
-                    Map<String, String> into = isTimed ? resumed : isGrownUp ? lockedUp : null;
+                    ResumedApps into = isTimed ? resumed : isGrownUp ? lockedUp : null;
                     if (into == null) break;
-                    into.put(key, pkg);
+                    into.resumed(pkg, cls, at);
                     if (into == resumed) { frameFastUntil = el + 10_000; framed = false; }
                     break;
                 }
                 // Not on PAUSED: a paused app can still be on screen (in its window, under a FrameHolder for a moment).
                 case UsageEvents.Event.ACTIVITY_STOPPED:
                     externalYt.onStopped(pkg, cls);
-                    if (isTimed) resumed.remove(key);
-                    else if (isGrownUp) lockedUp.remove(key);
+                    if (isTimed) resumed.stopped(pkg, cls, at);
+                    else if (isGrownUp) lockedUp.stopped(pkg, cls, at);
                     break;
             }
         }
+        seenEvents = seen;
     }
 
     // ---------- overlay ----------

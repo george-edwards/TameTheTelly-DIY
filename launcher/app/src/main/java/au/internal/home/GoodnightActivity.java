@@ -30,6 +30,16 @@ public final class GoodnightActivity extends Activity {
         h.postDelayed(this::sayGoodnight, IDLE_MS);
     }
 
+    @Override public void onTopResumedActivityChanged(boolean top) {
+        super.onTopResumedActivityChanged(top);
+        ScreenTimeService.setGoodnightOnTop(top);
+    }
+
+    @Override protected void onStop() {
+        ScreenTimeService.setGoodnightOnTop(false);
+        super.onStop();
+    }
+
     @Override protected void onPause() {
         h.removeCallbacksAndMessages(null);
         super.onPause();

@@ -1,5 +1,8 @@
 # Changelog
 
+## v26.12.23.1 — 2026-12-23
+- Fix the bedtime scene and Goodnight appearing over and over on every app, including ones that aren't restricted, when Home missed a restricted app closing on a busy TV.
+
 ## v26.11.28.9 — 2026-11-28
 - Add a "Changelog:" heading above the release notes in the Update ready dialog.
 
