@@ -1,7 +1,7 @@
 {
-  "versionCode": 26112809,
-  "versionName": "26.11.28.9",
-  "url": "https://github.com/george-edwards/TameTheTelly-DIY/releases/download/v26.11.28.9/home-v26.11.28.9.apk",
-  "sha256": "5d1f67f4143826d1ea876313ab4124d1f44a234b7a2307dc5cf849756a05c489",
-  "notes": "Add Changelog: heading in the Update ready dialog"
+  "versionCode": 26122301,
+  "versionName": "26.12.23.1",
+  "url": "https://github.com/george-edwards/TameTheTelly-DIY/releases/download/v26.12.23.1/home-v26.12.23.1.apk",
+  "sha256": "5978c9fb3700220d1f8869b7421ba6faf130d1d9fe4280b5f130606990050ab7",
+  "notes": "Fix the bedtime scene and Goodnight looping over every app"
 }

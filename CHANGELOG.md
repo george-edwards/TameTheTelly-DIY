@@ -2,6 +2,10 @@
 
 ## v26.12.23.1 — 2026-12-23
 - Fix the bedtime scene and Goodnight appearing over and over on every app, including ones that aren't restricted, when Home missed a restricted app closing on a busy TV.
+- Add a larger camera layout when there's only one camera or a World Cam, with a Next button for World Cams.
+- YouTube opened from another unrestricted app (for example a movie trailer) now plays normally, full screen.
+- On TVs with little memory, restricted apps stay full screen and the bedtime scene only appears when the time is up. Change it in Parental controls > Scene shows.
+- Add an optional live home energy view from Home Assistant (off unless set up).
 
 ## v26.11.28.9 — 2026-11-28
 - Add a "Changelog:" heading above the release notes in the Update ready dialog.
